@@ -22,6 +22,19 @@ def test_load_global_resolves_env_placeholders(config_loader_root, test_env, mon
     assert config["spark"]["configs"]["spark.hadoop.fs.s3a.access.key"] == "from-env"
 
 
+def test_load_global_resolves_env_placeholders_in_list(config_loader_root, test_env, monkeypatch):
+    monkeypatch.setenv("SOME_VAR", "resolved")
+    global_path = config_loader_root / "config" / test_env / ConfigLoader.GLOBAL_CONFIG_FILE
+    global_path.write_text(
+        "spark:\n  configs:\n    spark.jars.packages:\n      - a:b:1\n      - ${SOME_VAR}\n",
+        encoding="utf-8",
+    )
+
+    config = ConfigLoader.load_global(test_env)
+
+    assert config["spark"]["configs"]["spark.jars.packages"] == ["a:b:1", "resolved"]
+
+
 def test_load_global_missing_env_file_raises(config_loader_root, test_env):
     (config_loader_root / f".env.{test_env}").unlink()
 

@@ -1,0 +1,52 @@
+# Runtime image for k8s cluster-mode submission via the Spark Operator (see
+# infra/homelab/). CI rebuilds this on every push that touches spark_app/**,
+# pyproject.toml, uv.lock, or this file — see .github/workflows/build-spark-image.yml.
+# `mise run docker:build` builds it locally for `--env local` (docker run -v ...).
+#
+# Base tag must match pyspark's version in pyproject.toml exactly (pyspark==4.1.2) —
+# verify apache/spark:4.1.2-python3 exists before the first build; bump both together.
+FROM apache/spark:4.1.2-python3
+
+USER root
+
+# Iceberg + S3 jars, matching the versions spark_app/config/local/global-config.yaml
+# pulls at runtime via spark.jars.packages. The homelab profile has no
+# spark.jars.packages entry at all — these are baked in here instead, so driver/executor
+# pods never need Maven access at submit time.
+ARG ICEBERG_VERSION=1.11.0
+ARG HADOOP_AWS_VERSION=3.4.1
+ARG AWS_SDK_VERSION=1.12.367
+RUN cd "$SPARK_HOME/jars" && \
+    curl -fsSL -O "https://repo1.maven.org/maven2/org/apache/iceberg/iceberg-spark-runtime-4.1_2.13/${ICEBERG_VERSION}/iceberg-spark-runtime-4.1_2.13-${ICEBERG_VERSION}.jar" && \
+    curl -fsSL -O "https://repo1.maven.org/maven2/org/apache/iceberg/iceberg-aws-bundle/${ICEBERG_VERSION}/iceberg-aws-bundle-${ICEBERG_VERSION}.jar" && \
+    curl -fsSL -O "https://repo1.maven.org/maven2/org/apache/hadoop/hadoop-aws/${HADOOP_AWS_VERSION}/hadoop-aws-${HADOOP_AWS_VERSION}.jar" && \
+    curl -fsSL -O "https://repo1.maven.org/maven2/com/amazonaws/aws-java-sdk-bundle/${AWS_SDK_VERSION}/aws-java-sdk-bundle-${AWS_SDK_VERSION}.jar"
+
+# uv for a fast, lockfile-driven Python env matching pyproject.toml/uv.lock exactly.
+COPY --from=ghcr.io/astral-sh/uv:latest /uv /usr/local/bin/uv
+
+WORKDIR /opt/app
+COPY pyproject.toml uv.lock ./
+RUN uv sync --frozen --no-dev
+
+COPY spark_app/ spark_app/
+COPY catalog/ catalog/
+
+# ConfigLoader.load_global() requires .env.{env} to exist on disk even though the real
+# values are injected as env vars from a k8s Secret (see infra/homelab/submit.py) —
+# load_dotenv() never overrides an already-set var, so an empty placeholder satisfies the
+# existence check without shadowing the Secret-injected values.
+RUN touch .env.homelab
+
+# mainApplicationFile runs entrypoint.py as a bare script path (not `python -m`), so only
+# its own directory would land on sys.path by default — add the repo root so
+# `import spark_app...` resolves.
+ENV PYTHONPATH=/opt/app
+# Driver and executor Python workers must use the uv-managed venv (pyspark==4.1.2 from
+# pyproject.toml), not whatever system python3 the base image ships.
+ENV PYSPARK_PYTHON=/opt/app/.venv/bin/python3
+ENV PATH="/opt/app/.venv/bin:${PATH}"
+
+# Leave the base image's own ENTRYPOINT/CMD alone — the Spark Operator's driver/executor
+# containers rely on it (/opt/entrypoint.sh dispatch) to invoke spark-submit correctly.
+USER spark

@@ -67,7 +67,7 @@ class DatasetContext:
         ctx.read("orders")
         ctx.write("main", df)
 
-    Another env:
+    Another env (input only — writing to another env's output is not allowed):
         ctx("homelab").read("orders")
     """
 
@@ -115,6 +115,8 @@ class DatasetContext:
         return cls(binding, kind)
 
     def __call__(self, env: str) -> DatasetContext:
+        if self._kind != self.INPUT:
+            raise TypeError("cross-env access is only available on input DatasetContext")
         return DatasetContext(self._binding, self._kind, env=env)
 
     def __getitem__(self, name: str) -> Dataset:

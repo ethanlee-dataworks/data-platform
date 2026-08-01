@@ -80,21 +80,17 @@ raw_args = true
 run = "uv run python -m spark_app.entrypoint"
 
 [tasks."sample:ingest"]
-description = "Run sample.orders_ingest (requires infra:up + catalog:apply)"
-run = """
-uv run python -m spark_app.entrypoint \
-  --app_name sample.orders_ingest \
-  --env local \
-  --ymd $(date +%Y-%m-%d) \
-  --hms $(date +%H%M%S)
-"""
+description = "Run sample.orders_ingest. --env local (default, requires infra:up + catalog:apply): docker run -v. --env homelab: submit SparkApplication to homelab."
+usage = 'flag "-e --env <env>" help="local | homelab (default: local)"'
+run = 'bash infra/run_app.sh --app_name sample.orders_ingest --env "${usage_env:-local}"'
 
 [tasks.sample]
-description = "Run sample.orders_summary (requires infra:up)"
-run = """
-uv run python -m spark_app.entrypoint \
-  --app_name sample.orders_summary \
-  --env local \
-  --ymd $(date +%Y-%m-%d) \
-  --hms $(date +%H%M%S)
-"""
+description = "Run sample.orders_summary. --env local (default, requires infra:up): docker run -v. --env homelab: submit SparkApplication to homelab."
+usage = 'flag "-e --env <env>" help="local | homelab (default: local)"'
+run = 'bash infra/run_app.sh --app_name sample.orders_summary --env "${usage_env:-local}"'
+
+# ── Docker image (jars + python env; code baked in for CI, live-mounted for local) ──
+
+[tasks."docker:build"]
+description = "Build the Spark image locally for --env local docker runs (rerun after pyproject.toml/uv.lock/Dockerfile changes)"
+run = "docker build -f docker/spark/Dockerfile -t data-platform/spark:local ."

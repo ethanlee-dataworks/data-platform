@@ -25,6 +25,8 @@ def expand_env(config: dict[str, Any]) -> dict[str, Any]:
     def walk(node: Any) -> Any:
         if isinstance(node, dict):
             return {key: walk(value) for key, value in node.items()}
+        if isinstance(node, list):
+            return [walk(item) for item in node]
         if isinstance(node, str) and "$" in node:
             return _expand_string(node)
         return node

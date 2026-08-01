@@ -56,6 +56,13 @@ def test_invalid_dataset_spec_raises(merged_config, make_dataset_context, copy_c
         make_dataset_context(config, kind="input")
 
 
+def test_output_cross_env_access_blocked(merged_config, make_dataset_context):
+    ctx = make_dataset_context(merged_config)
+
+    with pytest.raises(TypeError, match="only available on input"):
+        ctx.output("homelab")
+
+
 def test_path_requires_warehouse(make_dataset_context):
     config = {
         "datasets": {

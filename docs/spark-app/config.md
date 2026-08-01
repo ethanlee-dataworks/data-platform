@@ -78,7 +78,7 @@ Right before `run()`, the `_log_startup()` hook prints the effective configurati
 ```
 INFO Spark app | [local] sample.orders_summary (ymd=2026-07-16, hms=162753)
 INFO Extra args | {}
-INFO Config | {"catalog": {"name": "iceberg"}, "spark": {"master": "local[*]", "configs": {"spark.sql.shuffle.partitions": "1", "spark.hadoop.fs.s3a.endpoint": "http://localhost:9000", ...}}}
+INFO Config | {"catalog": {"name": "local"}, "spark": {"master": "local[*]", "configs": {"spark.sql.shuffle.partitions": "1", "spark.hadoop.fs.s3a.endpoint": "http://localhost:9000", ...}}}
 INFO Datasets | {"input": {"orders": {"type": "path", "location": "s3a://local/raw/fixtures/orders/orders.parquet", "metadata": {"format": "parquet"}}}, "output": {}}
 ```
 

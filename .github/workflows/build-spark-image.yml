@@ -1,0 +1,50 @@
+name: Build Spark image
+
+# Builds on every push that could change the runtime env or app code, tagged by branch
+# so concurrent branches/developers never overwrite each other's image (see
+# docker/spark/Dockerfile, infra/homelab/submit.py). No separate dev/prod build path —
+# main gets the same treatment as any other branch, submit.py just defaults --branch to
+# "main".
+on:
+  push:
+    branches:
+      - "**"
+    paths:
+      - "spark_app/**"
+      - "pyproject.toml"
+      - "uv.lock"
+      - "docker/spark/**"
+
+permissions:
+  contents: read
+  packages: write
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Compute image tag
+        id: vars
+        run: |
+          BRANCH_SLUG=$(echo "${GITHUB_REF_NAME}" | tr '[:upper:]' '[:lower:]' | tr -c 'a-z0-9-' '-' | sed 's/-\+/-/g; s/^-//; s/-$//')
+          echo "branch_slug=${BRANCH_SLUG}" >>"$GITHUB_OUTPUT"
+          echo "timestamp=$(date -u +%Y-%m-%d_%H%M%S)" >>"$GITHUB_OUTPUT"
+
+      - name: Log in to GHCR
+        uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Build and push
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          file: docker/spark/Dockerfile
+          push: true
+          tags: |
+            ghcr.io/revelly-io/data-platform/spark:${{ steps.vars.outputs.branch_slug }}-latest
+            ghcr.io/revelly-io/data-platform/spark:${{ steps.vars.outputs.branch_slug }}-${{ steps.vars.outputs.timestamp }}
