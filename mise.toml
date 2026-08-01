@@ -1,5 +1,6 @@
 [tools]
 python = "3.12"
+prettier = "3.5.3"
 
 [settings]
 python.uv_venv_auto = "create|source"
@@ -11,6 +12,10 @@ run = ["mise install", "uv sync"]
 [tasks.lint]
 description = "Run ruff linter and formatter"
 run = ["uv run ruff check --fix .", "uv run ruff format ."]
+
+[tasks."format:docs"]
+description = "Format markdown (unwrap prose, normalize tables/lists)"
+run = 'prettier --write --ignore-path .prettierignore "**/*.md" "work/**/*.md"'
 
 [tasks.test]
 description = "Run pytest"

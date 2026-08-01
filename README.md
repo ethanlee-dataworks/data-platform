@@ -9,7 +9,7 @@ Framework design (config merge, datasets, components): [docs/spark-app-framework
 Install these on the host before `mise run setup`. System Python is not required.
 
 | Tool | Purpose | Install (macOS) |
-| ---- | ------- | --------------- |
+| --- | --- | --- |
 | [mise](https://mise.jdx.dev/) | Python version + task runner | `brew install mise` |
 | [uv](https://docs.astral.sh/uv/) | venv + package sync | `brew install uv` |
 | OpenJDK | PySpark (JVM) | `brew install openjdk` |
@@ -44,10 +44,10 @@ Templates are committed as `.env.<env>.example`.
 
 Packages installed into `.venv` include:
 
-| Group | Packages |
-| ----- | -------- |
+| Group   | Packages                                     |
+| ------- | -------------------------------------------- |
 | runtime | `pyspark` (4.1.2), `pyyaml`, `python-dotenv` |
-| dev | `pytest`, `ruff`, `jupyterlab` |
+| dev     | `pytest`, `ruff`, `jupyterlab`               |
 
 `mise run setup` does **not** install or start: OpenJDK, Docker, or Jupyter. Use `mise run jupyter` when you want a notebook server.
 
@@ -80,11 +80,11 @@ Requires `.env.local` from [Host setup](#host-setup).
 mise run infra:up
 ```
 
-| Service | URL |
-| ------- | --- |
-| MinIO API | http://localhost:9000 |
+| Service       | URL                   |
+| ------------- | --------------------- |
+| MinIO API     | http://localhost:9000 |
 | MinIO console | http://localhost:9001 |
-| Iceberg REST | http://localhost:8181 |
+| Iceberg REST  | http://localhost:8181 |
 
 Apply Iceberg DDL (once per fresh stack, or after DDL changes):
 
@@ -138,23 +138,22 @@ mise run spark-app \
 
 ### CLI arguments
 
-| Argument | Required | Description |
-| -------- | -------- | ----------- |
-| `--app_name` | yes | App package path (e.g. `sample.orders_summary`) |
-| `--env` | yes | `local`, `homelab`, or `aws` |
-| `--ymd` | only for `SparkBatchAppBase` apps | Date (`YYYY-MM-DD`) |
-| `--hms` | only for `SparkBatchAppBase` apps | Time (`HHMMSS`) |
-| `--key value` | no | Extra args passed to `self.extra_args` |
+| Argument      | Required                          | Description                                     |
+| ------------- | --------------------------------- | ----------------------------------------------- |
+| `--app_name`  | yes                               | App package path (e.g. `sample.orders_summary`) |
+| `--env`       | yes                               | `local`, `homelab`, or `aws`                    |
+| `--ymd`       | only for `SparkBatchAppBase` apps | Date (`YYYY-MM-DD`)                             |
+| `--hms`       | only for `SparkBatchAppBase` apps | Time (`HHMMSS`)                                 |
+| `--key value` | no                                | Extra args passed to `self.extra_args`          |
 
-`--ymd`/`--hms` are required when `--app_name` resolves to a `SparkBatchAppBase` app (e.g. the
-sample apps) and rejected otherwise (e.g. `SparkOpsAppBase` apps like `catalog.ddl`).
+`--ymd`/`--hms` are required when `--app_name` resolves to a `SparkBatchAppBase` app (e.g. the sample apps) and rejected otherwise (e.g. `SparkOpsAppBase` apps like `catalog.ddl`).
 
 Config merge, app layout, `self.input` / `self.output`, and startup logs: [docs/spark-app-framework.md](docs/spark-app-framework.md).
 
 ## mise tasks
 
 | Task | Description |
-| ---- | ----------- |
+| --- | --- |
 | `mise run setup` | Install Python 3.12, sync `.venv` |
 | `mise run infra:up` | Start MinIO + Postgres + Iceberg REST + seed fixtures |
 | `mise run infra:down` | Stop local stack |
