@@ -98,6 +98,7 @@ elif [ "$ENV" = "homelab" ]; then
     --master k8s://https://k8s.revelly.io \
     --deploy-mode cluster \
     --conf spark.kubernetes.container.image=ghcr.io/revelly-io/data-platform/spark:main-latest \
+    --conf spark.kubernetes.container.image.pullPolicy=Always \
     --conf spark.kubernetes.namespace=compute \
     --conf spark.kubernetes.authenticate.driver.serviceAccountName=spark-operator-spark \
     --properties-file spark_app/sample/orders_ingest/app.conf \
@@ -130,6 +131,7 @@ elif [ "$ENV" = "homelab" ]; then
     --master k8s://https://k8s.revelly.io \
     --deploy-mode cluster \
     --conf spark.kubernetes.container.image=ghcr.io/revelly-io/data-platform/spark:main-latest \
+    --conf spark.kubernetes.container.image.pullPolicy=Always \
     --conf spark.kubernetes.namespace=compute \
     --conf spark.kubernetes.authenticate.driver.serviceAccountName=spark-operator-spark \
     --properties-file spark_app/sample/orders_summary/app.conf \
