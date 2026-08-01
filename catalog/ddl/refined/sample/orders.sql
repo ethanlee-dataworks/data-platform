@@ -5,6 +5,6 @@ CREATE TABLE IF NOT EXISTS iceberg.refined.sample.orders (
   amount DOUBLE,
   order_date STRING
 )
-USING iceberg
+USING ICEBERG
 LOCATION '${warehouse}/refined/sample/orders'
 TBLPROPERTIES ('format-version' = '2')

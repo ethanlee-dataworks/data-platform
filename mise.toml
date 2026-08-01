@@ -5,26 +5,62 @@ prettier = "3.5.3"
 [settings]
 python.uv_venv_auto = "create|source"
 
+# ── Setup & environment ─────────────────────────────────────────────
+
 [tasks.setup]
 description = "Install Python 3.12, sync .venv (pyspark, jupyterlab, …)"
 run = ["mise install", "uv sync"]
 
-[tasks.lint]
-description = "Run ruff linter and formatter"
-run = ["uv run ruff check --fix .", "uv run ruff format ."]
+[tasks.clean-cache]
+description = "Remove __pycache__ and test/lint cache directories"
+run = "rm -rf .pytest_cache .ruff_cache .mypy_cache && find spark_app tests -type d -name __pycache__ -exec rm -rf {} + 2>/dev/null || true"
+
+[tasks.jupyter]
+description = "Start JupyterLab (notebooks/)"
+run = "uv run jupyter lab --notebook-dir=notebooks"
+
+# ── Format / test ────────────────────────────────────────────────────
+
+[tasks.format]
+description = "Run all formatters (python, sql, docs)"
+depends = ["format:py", "format:sql", "format:docs"]
+
+[tasks."format:py"]
+description = "Lint+format Python (ruff). --file to restrict to one path"
+usage = 'flag "-f --file <path>" help="file or dir to format (default: whole repo)"'
+run = 'uv run ruff check --fix "${usage_file:-.}" && uv run ruff format "${usage_file:-.}"'
+
+[tasks."format:sql"]
+description = "Lint+format SQL (sqlfluff, sparksql dialect). --file to restrict to one path"
+usage = 'flag "-f --file <path>" help="file or dir to format (default: whole repo)"'
+run = 'uv run sqlfluff fix "${usage_file:-.}"'
 
 [tasks."format:docs"]
-description = "Format markdown (unwrap prose, normalize tables/lists)"
-run = 'prettier --write --ignore-path .prettierignore "**/*.md" "work/**/*.md"'
+description = "Format markdown (unwrap prose, normalize tables/lists). --file to restrict to one file"
+usage = 'flag "-f --file <path>" help="single file to format (default: all **/*.md, incl. work/)"'
+run = '''
+if [ -n "${usage_file:-}" ]; then
+  prettier --write --ignore-path .prettierignore "$usage_file"
+else
+  prettier --write --ignore-path .prettierignore "**/*.md" "work/**/*.md"
+fi
+'''
 
 [tasks.test]
 description = "Run pytest"
 run = "uv run pytest"
 
-[tasks.spark-app]
-description = "Run a Spark app via entrypoint"
-raw_args = true
-run = "uv run python -m spark_app.entrypoint"
+# ── Local infra (MinIO + Iceberg REST via docker compose) ──────────
+
+[tasks."infra:up"]
+description = "Start local MinIO stack (docker compose)"
+run = "docker compose -f docker/compose.yml --env-file .env.local up -d"
+
+[tasks."infra:down"]
+description = "Stop local MinIO stack"
+run = "docker compose -f docker/compose.yml --env-file .env.local down"
+
+# ── Catalog (Iceberg DDL, requires infra:up) ────────────────────────
 
 [tasks."catalog:apply"]
 description = "Apply Iceberg DDL from catalog/ddl/"
@@ -36,6 +72,13 @@ description = "Drop Iceberg table (catalog/ddl target)"
 raw_args = true
 run = "uv run python -m spark_app.entrypoint --app_name catalog.ddl --drop true"
 
+# ── Spark apps ───────────────────────────────────────────────────────
+
+[tasks.spark-app]
+description = "Run a Spark app via entrypoint"
+raw_args = true
+run = "uv run python -m spark_app.entrypoint"
+
 [tasks."sample:ingest"]
 description = "Run sample.orders_ingest (requires infra:up + catalog:apply)"
 run = """
@@ -46,14 +89,6 @@ uv run python -m spark_app.entrypoint \
   --hms $(date +%H%M%S)
 """
 
-[tasks."infra:up"]
-description = "Start local MinIO stack (docker compose)"
-run = "docker compose -f docker/compose.yml --env-file .env.local up -d"
-
-[tasks."infra:down"]
-description = "Stop local MinIO stack"
-run = "docker compose -f docker/compose.yml --env-file .env.local down"
-
 [tasks.sample]
 description = "Run sample.orders_summary (requires infra:up)"
 run = """
@@ -63,11 +98,3 @@ uv run python -m spark_app.entrypoint \
   --ymd $(date +%Y-%m-%d) \
   --hms $(date +%H%M%S)
 """
-
-[tasks.clean-cache]
-description = "Remove __pycache__ and test/lint cache directories"
-run = "rm -rf .pytest_cache .ruff_cache .mypy_cache && find spark_app tests -type d -name __pycache__ -exec rm -rf {} + 2>/dev/null || true"
-
-[tasks.jupyter]
-description = "Start JupyterLab (notebooks/)"
-run = "uv run jupyter lab --notebook-dir=notebooks"
