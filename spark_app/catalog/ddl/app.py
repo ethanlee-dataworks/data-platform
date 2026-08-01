@@ -43,10 +43,11 @@ def _resolve_sql_files(layer: str | None, domain: str | None, table: str | None)
     return sorted(DDL_ROOT.rglob("*.sql"))
 
 
-def _substitute_sql(sql: str, config: dict, layer: str, domain: str, table: str) -> str:
-    warehouse = config.get("datasets", {}).get("warehouse", "")
+def _substitute_sql(sql: str, catalog: str, layer: str, domain: str, table: str) -> str:
+    # warehouse bucket name always matches catalog name (== --env), see spark_app/config/*/spark.conf
     values = {
-        "warehouse": str(warehouse).rstrip("/"),
+        "catalog": catalog,
+        "warehouse": f"s3a://{catalog}",
         "layer": layer,
         "domain": domain,
         "table": table,
@@ -59,17 +60,12 @@ def _ensure_namespaces(spark: SparkSession, catalog: str, layer: str, domain: st
     spark.sql(f"CREATE NAMESPACE IF NOT EXISTS {catalog}.{layer}.{domain}")
 
 
-def _apply_file(
-    spark: SparkSession,
-    path: Path,
-    config: dict,
-    catalog: str,
-) -> None:
+def _apply_file(spark: SparkSession, path: Path, catalog: str) -> None:
     layer = path.parts[-3]
     domain = path.parts[-2]
     table = path.stem
     _ensure_namespaces(spark, catalog, layer, domain)
-    sql = _substitute_sql(path.read_text(encoding="utf-8"), config, layer, domain, table)
+    sql = _substitute_sql(path.read_text(encoding="utf-8"), catalog, layer, domain, table)
     logger.info("Applying %s", path.relative_to(DDL_ROOT))
     for statement in _split_statements(sql):
         spark.sql(statement)
@@ -98,7 +94,7 @@ class CatalogDdlApp(SparkOpsAppBase):
     """
 
     def run(self, spark: SparkSession) -> None:
-        catalog = (self.config.get("catalog") or {}).get("name", "iceberg")
+        catalog = self.env
         layer = self.extra_args.get("layer")
         domain = self.extra_args.get("domain")
         table = self.extra_args.get("table")
@@ -115,4 +111,4 @@ class CatalogDdlApp(SparkOpsAppBase):
             raise FileNotFoundError(f"No DDL files found under {DDL_ROOT}")
 
         for path in sql_files:
-            _apply_file(spark, path, self.config, catalog)
+            _apply_file(spark, path, catalog)

@@ -1,7 +1,8 @@
-# Runtime image for k8s cluster-mode submission via the Spark Operator (see
-# infra/homelab/). CI rebuilds this on every push that touches spark_app/**,
-# pyproject.toml, uv.lock, or this file — see .github/workflows/build-spark-image.yml.
-# `mise run docker:build` builds it locally for `--env local` (docker run -v ...).
+# Runtime image for k8s cluster-mode submission via native `spark-submit --deploy-mode
+# cluster` (see mise.toml's `sample`/`sample:ingest` tasks — no Spark Operator/CRD).
+# CI rebuilds this on every push that touches spark_app/**, pyproject.toml, uv.lock, or
+# this file — see .github/workflows/build-spark-image.yml. --env local never uses this
+# image at all (runs directly via `uv run python -m spark_app.entrypoint`).
 #
 # Base tag must match pyspark's version in pyproject.toml exactly (pyspark==4.1.2) —
 # verify apache/spark:4.1.2-python3 exists before the first build; bump both together.
@@ -9,10 +10,10 @@ FROM apache/spark:4.1.2-python3
 
 USER root
 
-# Iceberg + S3 jars, matching the versions spark_app/config/local/global-config.yaml
-# pulls at runtime via spark.jars.packages. The homelab profile has no
-# spark.jars.packages entry at all — these are baked in here instead, so driver/executor
-# pods never need Maven access at submit time.
+# Iceberg + S3 jars, matching the versions spark_app/config/local/spark.conf pulls at
+# runtime via spark.jars.packages. The homelab profile has no spark.jars.packages entry
+# at all — these are baked in here instead, so driver/executor pods never need Maven
+# access at submit time.
 ARG ICEBERG_VERSION=1.11.0
 ARG HADOOP_AWS_VERSION=3.4.1
 ARG AWS_SDK_VERSION=1.12.367
@@ -33,10 +34,14 @@ COPY spark_app/ spark_app/
 COPY catalog/ catalog/
 
 # ConfigLoader.load_global() requires .env.{env} to exist on disk even though the real
-# values are injected as env vars from a k8s Secret (see infra/homelab/submit.py) —
-# load_dotenv() never overrides an already-set var, so an empty placeholder satisfies the
-# existence check without shadowing the Secret-injected values.
+# values are injected as env vars via spark.kubernetes.driver.secretKeyRef.* (see each
+# app's app.conf, e.g. spark_app/sample/orders_summary/app.conf) — load_dotenv() never
+# overrides an already-set var, so an empty placeholder satisfies the existence check
+# without shadowing the Secret-injected values.
 RUN touch .env.homelab
+
+# uv sync (above, as root) leaves /opt/app owned by root; the base image runs as `spark`.
+RUN chown -R spark:spark /opt/app
 
 # mainApplicationFile runs entrypoint.py as a bare script path (not `python -m`), so only
 # its own directory would land on sys.path by default — add the repo root so
@@ -47,6 +52,6 @@ ENV PYTHONPATH=/opt/app
 ENV PYSPARK_PYTHON=/opt/app/.venv/bin/python3
 ENV PATH="/opt/app/.venv/bin:${PATH}"
 
-# Leave the base image's own ENTRYPOINT/CMD alone — the Spark Operator's driver/executor
-# containers rely on it (/opt/entrypoint.sh dispatch) to invoke spark-submit correctly.
+# Leave the base image's own ENTRYPOINT/CMD alone — spark-submit --deploy-mode cluster
+# relies on it (/opt/entrypoint.sh dispatch) to launch the driver/executor correctly.
 USER spark

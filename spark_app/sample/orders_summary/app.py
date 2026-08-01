@@ -8,7 +8,7 @@ class OrdersSummaryApp(SparkBatchAppBase):
     """Read sample orders parquet from MinIO, aggregate by status, and show."""
 
     def run(self, spark: SparkSession) -> None:
-        orders = self.input.read("orders")
+        orders = spark.read.parquet(f"s3a://{self.env}/raw/sample/orders/orders.parquet")
 
         summary = (
             orders.groupBy("status")

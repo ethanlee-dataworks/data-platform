@@ -3,12 +3,19 @@ from pathlib import Path
 from string import Template
 from typing import Any
 
-import yaml
 
-
-def load_yaml(path: Path) -> dict:
+def load_properties(path: Path) -> dict[str, str]:
+    """Parse a Spark-native properties file (same format as spark-defaults.conf):
+    one `key value` pair per line, `#` comments, blank lines ignored."""
+    result: dict[str, str] = {}
     with open(path) as f:
-        return yaml.safe_load(f) or {}
+        for line in f:
+            line = line.strip()
+            if not line or line.startswith("#"):
+                continue
+            key, value = line.split(maxsplit=1)
+            result[key] = value
+    return result
 
 
 def deep_merge(base: dict[str, Any], override: dict[str, Any]) -> dict[str, Any]:

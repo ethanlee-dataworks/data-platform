@@ -113,7 +113,7 @@ mise run sample:ingest
 mise run sample
 ```
 
-Reads `s3a://local/raw/sample/orders/orders.parquet`. Ingest writes to `iceberg.refined.sample.orders`.
+Reads `s3a://local/raw/sample/orders/orders.parquet`. Ingest writes to `local.refined.sample.orders`.
 
 ### Any app
 
@@ -148,7 +148,7 @@ mise run spark-app \
 
 `--ymd`/`--hms` are required when `--app_name` resolves to a `SparkBatchAppBase` app (e.g. the sample apps) and rejected otherwise (e.g. `SparkOpsAppBase` apps like `catalog.ddl`).
 
-Config merge, app layout, `self.input` / `self.output`, and startup logs: [docs/spark-app-framework.md](docs/spark-app-framework.md).
+Config merge, app layout, and startup logs: [docs/spark-app-framework.md](docs/spark-app-framework.md).
 
 ## mise tasks
 

@@ -13,7 +13,7 @@ Back to the [framework overview](../spark-app-framework.md).
 def execute(self) -> None:
     spark = self._build_spark()
     try:
-        self._prepare(spark)      # hook — Batch builds datasets here; Ops leaves it empty
+        self._prepare(spark)      # hook — no-op for both Batch and Ops today
         self._log_startup()       # hook — Batch vs Ops log different things
         self.run(spark)           # abstract — the only thing every app MUST write
     finally:
@@ -24,9 +24,9 @@ Read that block and you have read 80% of the framework. Everything below is _whi
 
 | Hole (hook) | `SparkAppBase` default | `SparkBatchAppBase` fills with | `SparkOpsAppBase` fills with |
 | --- | --- | --- | --- |
-| `load_overlay_config()` | `{}` (global config only) | reads the app's `config.yaml` (required) | `{}` (override if a job needs its own yaml) |
-| `_prepare(spark)` | no-op | `DatasetContext.pair()` → `self.input` / `self.output` | no-op |
-| `_log_startup()` | no-op | `log_batch_startup()` (+ ymd/hms, datasets) | `log_ops_startup()` |
+| `load_overlay_config()` | `{}` (global config only) | reads the app's `app.conf` (required) | `{}` (override if a job needs its own conf) |
+| `_prepare(spark)` | no-op | no-op | no-op |
+| `_log_startup()` | no-op | `log_batch_startup()` (+ ymd/hms) | `log_ops_startup()` |
 | `run(spark)` | _abstract_ | _abstract_ | _abstract_ |
 
 ## Walking the core flow
@@ -41,7 +41,10 @@ def main():
     app.execute()
 ```
 
-That is the entire entrypoint. Two lines: build an app object, run it. No app-specific logic lives here, which is why one entrypoint serves every app.
+That is the entire entrypoint. Two lines: build an app object, run it. No app-specific logic lives here, and no
+env-specific branching either — the same code runs whether it's a plain local process (`--env local`) or the
+driver pod created by `spark-submit --deploy-mode cluster` (`--env homelab`). One entrypoint serves every app in
+every env.
 
 ### 2. `AppFactory.build()` — CLI → app object
 
@@ -60,16 +63,17 @@ When the app object is constructed, it builds its own merged config (unless a ca
 self._config = config if config is not None else self._load_config()
 ```
 
-`_load_config()` = global config for the env **+** the `load_overlay_config()` hook. For a Batch app the overlay is its `config.yaml`; for an Ops app it is empty. Details in [config.md](config.md).
+`_load_config()` = global config for the env **+** the `load_overlay_config()` hook. For a Batch app the overlay is
+its `app.conf`; for an Ops app it is empty. Details in [config.md](config.md).
 
 ### 4. `execute()` — the fixed lifecycle
 
 Now the template method above runs. The only per-app difference is which hooks fire with real bodies. For `sample.orders_summary` (a Batch app):
 
 - `_build_spark()` → a `SparkSession` from the merged `spark.*` config
-- `_prepare(spark)` → resolves `self.input` / `self.output` from the yaml `datasets` block
-- `_log_startup()` → prints env / app / ymd / hms / config / datasets
-- `run(spark)` → **your code** — the only method `OrdersSummaryApp` actually defines
+- `_log_startup()` → prints env / app / ymd / hms / config
+- `run(spark)` → **your code** — reads/writes via `spark.table("local.raw.orders")` /
+  `spark.read.parquet(f"s3a://{self.env}/...")` etc. directly, the only method `OrdersSummaryApp` actually defines
 
 ## Sequence diagram
 
@@ -80,7 +84,6 @@ sequenceDiagram
     participant Entry as entrypoint.py
     participant Factory as AppFactory
     participant App as app instance
-    participant Ctx as DatasetContext
 
     CLI->>Entry: python -m spark_app.entrypoint --app_name … --env …
     Entry->>Factory: build()
@@ -91,30 +94,27 @@ sequenceDiagram
     Factory-->>Entry: app instance
     Entry->>App: execute()
     App->>App: _build_spark()
-    App->>Ctx: _prepare(spark) → pair()   [Batch only, Ops no-op]
     App->>App: _log_startup() hook
-    App->>App: run(spark)   ← app-specific code
+    App->>App: run(spark)   ← app-specific code, direct spark.table()/read/write
     App->>App: spark.stop()  (finally)
 ```
 
 ## Why this shape
 
-Before the split, `SparkAppBase` held ymd/hms, `DatasetContext`, config loading, and the lifecycle all at once — which forced the DDL runner to live _outside_ the framework as a standalone script and re-implement session building and config loading by hand. Splitting the lifecycle into hooks let that job (now `CatalogDdlApp`, and future Iceberg compaction jobs) reuse the same bootstrap while skipping the dataset machinery they don't need. See the [class hierarchy](../spark-app-framework.md#class-hierarchy) for who inherits what.
+Before the split, `SparkAppBase` held ymd/hms, config loading, and the lifecycle all at once — which forced the DDL runner to live _outside_ the framework as a standalone script and re-implement session building and config loading by hand. Splitting the lifecycle into hooks let that job (now `CatalogDdlApp`, and future Iceberg compaction jobs) reuse the same bootstrap. See the [class hierarchy](../spark-app-framework.md#class-hierarchy) for who inherits what.
 
 ## App API surface (what you get in `run`)
 
 Every app implements only `run(self, spark)`. Available members:
 
-| Member                      | Available on | Description                                       |
-| --------------------------- | ------------ | ------------------------------------------------- |
-| `self.app_name`, `self.env` | all apps     | as passed on the CLI                              |
-| `self.config`               | all apps     | merged config dict (see [config.md](config.md))   |
-| `self.extra_args`           | all apps     | CLI key-value pairs after the known args          |
-| `self.logger`               | all apps     | logger named for the app module                   |
-| `self.ymd`, `self.hms`      | Batch only   | partition date/time from the CLI                  |
-| `self.input`, `self.output` | Batch only   | `DatasetContext` (see [datasets.md](datasets.md)) |
+| Member | Available on | Description |
+| --- | --- | --- |
+| `self.app_name`, `self.env` | all apps | as passed on the CLI |
+| `self.config` | all apps | merged config dict (see [config.md](config.md)) |
+| `self.extra_args` | all apps | CLI key-value pairs after the known args |
+| `self.logger` | all apps | logger named for the app module |
+| `self.ymd`, `self.hms` | Batch only | partition date/time from the CLI |
 
 ## Where to look next
 
-- Config merge and the startup log → [config.md](config.md)
-- `self.input` / `self.output` and dataset resolution → [datasets.md](datasets.md)
+- Config merge, submit-time vs session-time config → [config.md](config.md)

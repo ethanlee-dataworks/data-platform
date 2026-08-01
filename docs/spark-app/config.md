@@ -1,23 +1,40 @@
 # Config
 
-How an app's merged config is assembled, and how the same building blocks are reused outside the app framework (notebooks).
+How an app's merged config is assembled, why config files are in Spark's own native format instead of YAML, and
+what has to be known before a homelab submission versus what's resolved once the app starts.
 
 Back to the [framework overview](../spark-app-framework.md) · lifecycle context in [lifecycle.md](lifecycle.md).
+
+## Files are Spark-native properties, not YAML
+
+`spark_app/config/{env}/spark.conf` and each app's `spark_app/{app_name}/app.conf` use the same format as Spark's
+own `spark-defaults.conf` — one `key value` pair per line, `#` comments, no nesting:
+
+```
+spark.sql.shuffle.partitions 4
+spark.sql.catalog.local.uri ${ICEBERG_REST_URI}
+```
+
+This is deliberate: it means an app's `app.conf` can be handed to `spark-submit --properties-file` directly, with
+zero custom rendering step — see [Submit-time vs session-time](#submit-time-vs-session-time-config) below. Only
+`spark.*` conf keys live here; there is no app-level dataset/catalog schema anymore — apps call
+`spark.table(...)` / `spark.read`/`write` directly using each env's own catalog name (`local`, `homelab`, ...) or
+`s3a://{env}/...` paths, since the catalog name always matches `--env`.
 
 ## The merge pipeline
 
 ```
-.env.{env}                                   → secrets into os.environ (via load_dotenv)
-spark_app/config/{env}/global-config.yaml    → shared infra (catalog, warehouse, spark.*)
-spark_app/{app_name}/config.yaml             → per-app (datasets.input / output, overrides)
+.env.{env}                          → secrets into os.environ (via load_dotenv)
+spark_app/config/{env}/spark.conf   → shared infra (catalog, warehouse, spark.*)
+spark_app/{app_name}/app.conf       → per-app overrides
 ```
 
 ```mermaid
 flowchart LR
     E[".env.{env}"] -->|load_dotenv| OS[(os.environ)]
-    G["global-config.yaml"] --> X1["expand_env"]
+    G["spark.conf"] --> X1["expand_env"]
     OS -.-> X1
-    A["app config.yaml"] --> X2["expand_env"]
+    A["app.conf"] --> X2["expand_env"]
     OS -.-> X2
     X1 --> M["deep_merge<br/>(app wins at leaf keys)"]
     X2 --> M
@@ -32,10 +49,10 @@ flowchart LR
 
 | Method | Reads | Used by |
 | --- | --- | --- |
-| `load_global(env)` | `.env.{env}` + `global-config.yaml`, `${VAR}`-expanded | Ops apps (no overlay), **notebooks**, and internally by `load()` |
-| `load(app_name, env)` | `load_global(env)` **+** the app's `config.yaml` | `SparkBatchAppBase` apps (via the `load_overlay_config()` hook) |
+| `load_global(env)` | `.env.{env}` + `spark.conf`, `${VAR}`-expanded | Ops apps (no overlay), **notebooks**, and internally by `load()` |
+| `load(app_name, env)` | `load_global(env)` **+** the app's `app.conf` | `SparkBatchAppBase` apps (via the `load_overlay_config()` hook) |
 
-`load_global()` is self-contained and expands `${VAR}` itself, so it is safe to call directly. Expansion only substitutes from `os.environ` (never from sibling config keys), so expanding the global and the overlay separately and _then_ merging gives the same result as merging first — which is why the app base and `load()` can expand each piece independently.
+`load_global()` is self-contained and expands `${VAR}` itself, so it is safe to call directly.
 
 ### How apps trigger the merge
 
@@ -45,15 +62,15 @@ Apps do not call `ConfigLoader` directly. `SparkAppBase.__init__` does it throug
 # common/bases/base.py
 def _load_config(self) -> dict:
     global_config = ConfigLoader.load_global(self._env)   # already expanded
-    overlay = expand_env(self.load_overlay_config())      # {} for Ops, config.yaml for Batch
+    overlay = expand_env(self.load_overlay_config())      # {} for Ops, app.conf for Batch
     return deep_merge(global_config, overlay)
 ```
 
-`load_overlay_config()` is the "hole" (see [lifecycle.md](lifecycle.md#the-one-idea-a-template-method-with-holes)): `SparkBatchAppBase` fills it by reading the app's required `config.yaml`; `SparkOpsAppBase` leaves it as `{}`.
+`load_overlay_config()` is the "hole" (see [lifecycle.md](lifecycle.md#the-one-idea-a-template-method-with-holes)): `SparkBatchAppBase` fills it by reading the app's required `app.conf`; `SparkOpsAppBase` leaves it as `{}`.
 
 ## Building the SparkSession
 
-`spark.master` and `spark.configs` from the merged config feed a single pure function:
+The merged config (a flat `spark.*` → value dict) feeds a single pure function:
 
 ```python
 # common/spark_session.py
@@ -69,30 +86,48 @@ from spark_app.common.spark_session import build_spark_session
 spark = build_spark_session("notebooks", ConfigLoader.load_global("local"))
 ```
 
-This is the payoff of extracting the builder: session creation lives in exactly one place, used identically by the app framework, the DDL job, and notebooks.
+## Submit-time vs session-time config
 
-## Startup log (merged + resolved)
+For `--env homelab`, some settings have to exist **before** the driver pod does, and some only matter **after**
+`entrypoint.py` starts running inside it. Mixing these up either breaks submission (spark-submit can't create a
+pod without an image/namespace) or, worse, silently breaks `--env local` (an app-specific `spark.master` merged
+into every env's session would override `local[*]`).
 
-Right before `run()`, the `_log_startup()` hook prints the effective configuration. `log_batch_startup()` (Batch) and `log_ops_startup()` (Ops) live in `common/bases/logging.py`. Example for `sample.orders_summary` (Batch) with `--env local`:
+| | Needed at `spark-submit` time | Needed at SparkSession-creation time |
+| --- | --- | --- |
+| **Same for every app** | image, namespace, service account — passed as literal `--conf` flags in the `mise run sample --env homelab` command itself, never in a conf file | `spark_app/config/{env}/spark.conf`: catalog/S3 (secrets via `${VAR}`), executor sizing |
+| **Varies per app / tuned often** | each app's own `app.conf`: driver's own pod resources (`spark.driver.memory`, `spark.kubernetes.driver.request/limit.cores`) + `spark.kubernetes.driver.secretKeyRef.*` (secret **references**, not values — see below); override any of these ad hoc with `mise run sample --env homelab --driver-memory 2g` | app's `app.conf`, merged over `spark.conf` same as any other override |
+
+Why driver resources live in `app.conf` and get passed straight to `spark-submit --properties-file`: they decide
+the driver pod's own `resources.requests`/`limits`, which are fixed at pod-creation time — by the time
+`entrypoint.py`'s `.config()` calls run, the pod already exists and re-setting them has no effect. Executor sizing
+doesn't have this problem (executors are requested by the already-running driver), so it stays in `spark.conf`
+where `ConfigLoader` picks it up normally.
+
+`app.conf` values are safe to also merge into `--env local` sessions — none of the k8s-only keys mean anything
+under `local[*]`, so they're simply ignored there.
+
+### Secrets: `secretKeyRef`, never literal values
+
+`spark.conf`'s catalog/S3 config uses `${VAR}` placeholders resolved by `ConfigLoader` from `.env.{env}` — fine for
+session-time config, since that substitution happens in Python before `.config()` is called. It does **not** work
+for `--properties-file` (Spark's own properties parser has no `${VAR}` support), so `app.conf` never contains
+secret values directly. Instead it references a pre-existing k8s Secret:
 
 ```
-INFO Spark app | [local] sample.orders_summary (ymd=2026-07-16, hms=162753)
-INFO Extra args | {}
-INFO Config | {"catalog": {"name": "local"}, "spark": {"master": "local[*]", "configs": {"spark.sql.shuffle.partitions": "1", "spark.hadoop.fs.s3a.endpoint": "http://localhost:9000", ...}}}
-INFO Datasets | {"input": {"orders": {"type": "path", "location": "s3a://local/raw/fixtures/orders/orders.parquet", "metadata": {"format": "parquet"}}}, "output": {}}
+spark.kubernetes.driver.secretKeyRef.ICEBERG_REST_URI spark-homelab-env:ICEBERG_REST_URI
 ```
 
-- **Config line** — merged infra without the `datasets` section. Resolved secrets appear as plain values (not `${...}`). App overrides win at leaf keys (e.g. `spark.sql.shuffle.partitions: "1"`).
-- **Datasets line** — fully resolved locations: `{warehouse}/{path}`, `{ymd}` substituted. Ops apps omit this line (`log_ops_startup()` has no datasets).
-
-The `datasets` block is dropped from the Config line because it is logged separately once resolved.
+kubelet resolves `<secret-name>:<key>` into a real env var only once the driver container actually starts — the
+value itself never appears in git, in the spark-submit command, or in `app.conf`. The Secret is created once (not
+per submission) via `mise run homelab:sync-secret`.
 
 ## What lives where
 
-| Concern                              | Global (`global-config.yaml`) | App (`config.yaml`)          |
-| ------------------------------------ | ----------------------------- | ---------------------------- |
-| `catalog.name`                       | ✅                            | —                            |
-| `datasets.warehouse`                 | ✅ (`s3a://{env}`)            | —                            |
-| `spark.master`, `spark.configs`      | ✅                            | override leaf keys as needed |
-| `datasets.input` / `datasets.output` | —                             | ✅                           |
-| secrets (`${VAR}`)                   | referenced here               | resolved from `.env.{env}`   |
+| Concern | `spark_app/config/{env}/spark.conf` | app's `app.conf` |
+| --- | --- | --- |
+| catalog / S3 (secrets via `${VAR}`) | ✅ | — |
+| executor sizing | ✅ (default) | override if a job needs a different shape |
+| driver's own pod resources (`--env homelab`) | — | ✅ |
+| secret references for the driver pod | — | ✅ |
+| image / namespace / service account | — | neither — literal `--conf` flags in the mise task, same for every app |

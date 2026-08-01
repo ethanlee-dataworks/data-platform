@@ -1,4 +1,4 @@
-CREATE TABLE IF NOT EXISTS iceberg.refined.sample.orders (
+CREATE TABLE IF NOT EXISTS ${catalog}.refined.sample.orders (
   order_id BIGINT,
   customer_id BIGINT,
   status STRING,

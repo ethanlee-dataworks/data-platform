@@ -8,14 +8,7 @@ def test_load_overlay_config_defaults_to_empty(stub_spark_ops_app_class, global_
     assert app.config == global_config
 
 
-def test_ops_app_has_no_dataset_context(stub_spark_ops_app_class, global_config):
-    app = stub_spark_ops_app_class(app_name="catalog.ddl", env="local", config=global_config)
-
-    assert not hasattr(app, "input")
-    assert not hasattr(app, "output")
-
-
-def test_execute_runs_lifecycle_without_datasets(stub_spark_ops_app_class, global_config):
+def test_execute_runs_lifecycle(stub_spark_ops_app_class, global_config):
     app = stub_spark_ops_app_class(
         app_name="catalog.ddl",
         env="local",
