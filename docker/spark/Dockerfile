@@ -14,14 +14,21 @@ USER root
 # runtime via spark.jars.packages. The homelab profile has no spark.jars.packages entry
 # at all — these are baked in here instead, so driver/executor pods never need Maven
 # access at submit time.
+#
+# Resolved via Ivy (spark-submit --packages), not individual `curl`s — curl-ing just the
+# 4 named jars skips transitive dependencies (e.g. iceberg-aws-bundle needs AWS SDK v2's
+# S3 Transfer Manager module), which surfaced as ClassNotFoundException at runtime that
+# never showed up locally, since --env local resolves the same coordinates via Ivy too.
 ARG ICEBERG_VERSION=1.11.0
 ARG HADOOP_AWS_VERSION=3.4.1
 ARG AWS_SDK_VERSION=1.12.367
-RUN cd "$SPARK_HOME/jars" && \
-    curl -fsSL -O "https://repo1.maven.org/maven2/org/apache/iceberg/iceberg-spark-runtime-4.1_2.13/${ICEBERG_VERSION}/iceberg-spark-runtime-4.1_2.13-${ICEBERG_VERSION}.jar" && \
-    curl -fsSL -O "https://repo1.maven.org/maven2/org/apache/iceberg/iceberg-aws-bundle/${ICEBERG_VERSION}/iceberg-aws-bundle-${ICEBERG_VERSION}.jar" && \
-    curl -fsSL -O "https://repo1.maven.org/maven2/org/apache/hadoop/hadoop-aws/${HADOOP_AWS_VERSION}/hadoop-aws-${HADOOP_AWS_VERSION}.jar" && \
-    curl -fsSL -O "https://repo1.maven.org/maven2/com/amazonaws/aws-java-sdk-bundle/${AWS_SDK_VERSION}/aws-java-sdk-bundle-${AWS_SDK_VERSION}.jar"
+RUN echo "print('resolved')" > /tmp/noop.py && \
+    "$SPARK_HOME/bin/spark-submit" \
+      --packages "org.apache.iceberg:iceberg-spark-runtime-4.1_2.13:${ICEBERG_VERSION},org.apache.iceberg:iceberg-aws-bundle:${ICEBERG_VERSION},org.apache.hadoop:hadoop-aws:${HADOOP_AWS_VERSION},com.amazonaws:aws-java-sdk-bundle:${AWS_SDK_VERSION}" \
+      --conf spark.jars.ivy=/tmp/.ivy2 \
+      /tmp/noop.py && \
+    find /tmp/.ivy2/jars -name '*.jar' -exec cp -n {} "$SPARK_HOME/jars/" \; && \
+    rm -rf /tmp/.ivy2 /tmp/noop.py
 
 # uv for a fast, lockfile-driven Python env matching pyproject.toml/uv.lock exactly.
 COPY --from=ghcr.io/astral-sh/uv:latest /uv /usr/local/bin/uv
