@@ -26,6 +26,16 @@ RUN cd "$SPARK_HOME/jars" && \
 # uv for a fast, lockfile-driven Python env matching pyproject.toml/uv.lock exactly.
 COPY --from=ghcr.io/astral-sh/uv:latest /uv /usr/local/bin/uv
 
+# uv's default behavior: download a *managed* interpreter into /root/.local/share/uv
+# (since `uv sync` runs as root, below) and auto-pick the newest version satisfying
+# pyproject.toml's open-ended `requires-python = ">=3.12"` — that produced 3.14 here,
+# and more importantly /root is not traversable by the `spark` user this image runs
+# as, so the venv's python symlink pointed somewhere spark could never reach no matter
+# what /opt/app itself is chowned to. Pin the version and relocate the install under
+# /opt/app so it's covered by the chown below.
+ENV UV_PYTHON=3.12
+ENV UV_PYTHON_INSTALL_DIR=/opt/app/.uv-python
+
 WORKDIR /opt/app
 COPY pyproject.toml uv.lock ./
 RUN uv sync --frozen --no-dev
