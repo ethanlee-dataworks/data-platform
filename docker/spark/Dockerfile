@@ -24,29 +24,39 @@ RUN echo "print('resolved')" > /tmp/noop.py && \
 
 COPY --from=ghcr.io/astral-sh/uv:latest /uv /usr/local/bin/uv
 
-# uv would otherwise download its managed Python into /root (uv sync runs as root here),
-# which the `spark` user can't traverse, and auto-pick a version past pyproject.toml's
-# floor. Pin it and relocate under /opt/app so the chown below covers it.
+# spark user's $HOME is /nonexistent (see base image's useradd), so uv needs an explicit
+# writable cache/python dir. Pin the Python version too — otherwise uv auto-picks past
+# pyproject.toml's floor (>=3.12).
 ENV UV_PYTHON=3.12
 ENV UV_PYTHON_INSTALL_DIR=/opt/app/.uv-python
+ENV UV_CACHE_DIR=/opt/app/.uv-cache
 
+# /opt is root-owned in the base image, so `spark` can't create /opt/app itself.
+# Do that once as root, then run everything else as spark — avoids a trailing
+# `chown -R`, which on overlayfs copies the *entire* tree into a new layer just to
+# flip ownership bits (was ~500MB of pure duplication here).
+RUN mkdir -p /opt/app && chown spark:spark /opt/app
 WORKDIR /opt/app
-COPY pyproject.toml uv.lock ./
-RUN uv sync --frozen --no-dev
+USER spark
 
-COPY spark_app/ spark_app/
-COPY catalog/ catalog/
+COPY --chown=spark:spark pyproject.toml uv.lock ./
+# pyspark deliberately excluded: the base image already bundles a matching pyspark
+# (same Spark distribution) at $SPARK_HOME/python — see PYTHONPATH below. Reinstalling
+# it from PyPI just to run under k8s would duplicate ~480MB for nothing.
+RUN uv sync --frozen --no-dev --no-install-package pyspark && rm -rf "$UV_CACHE_DIR"
+
+COPY --chown=spark:spark spark_app/ spark_app/
+COPY --chown=spark:spark catalog/ catalog/
 
 # ConfigLoader requires .env.{env} to exist on disk; real values arrive separately via
 # spark.kubernetes.driver.secretKeyRef.* (see each app's app.conf). load_dotenv() never
 # overrides an already-set var, so an empty placeholder is enough.
 RUN touch .env.homelab
 
-RUN chown -R spark:spark /opt/app
-
 # entrypoint.py runs as a bare script path, so only its own dir lands on sys.path by
-# default — add the repo root for `import spark_app...`.
-ENV PYTHONPATH=/opt/app
+# default — add the repo root for `import spark_app...`, plus the base image's own
+# pyspark/py4j zips (see the --no-install-package pyspark note above).
+ENV PYTHONPATH=/opt/app:/opt/spark/python/lib/pyspark.zip:/opt/spark/python/lib/py4j-0.10.9.9-src.zip
 ENV PYSPARK_PYTHON=/opt/app/.venv/bin/python3
 ENV PATH="/opt/app/.venv/bin:${PATH}"
 
