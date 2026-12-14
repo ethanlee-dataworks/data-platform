@@ -9,18 +9,13 @@ For setup and CLI usage, see the root [README](../README.md). This page is a map
 
 ## Goals
 
-- Provide a **single entrypoint** for all Spark apps (`spark_app.entrypoint`), unchanged regardless of where it runs
-  (local process, or the driver pod a `spark-submit --deploy-mode cluster` creates for `--env homelab`).
-- Merge **environment infra config** and **per-app config** once at build time, using Spark's own native config
-  format (no custom YAML schema) so the same files work directly with `spark-submit --properties-file`.
-- Keep the framework small — apps read/write via plain `spark.table(...)` / `spark.read`/`write` calls using each
-  env's own Iceberg catalog (named identically to `--env`) or `s3a://{env}/...` paths; no dataset abstraction layer.
+- Provide a **single entrypoint** for all Spark apps (`spark_app.entrypoint`), unchanged regardless of where it runs (local process, or the driver pod a `spark-submit --deploy-mode cluster` creates for `--env homelab`).
+- Merge **environment infra config** and **per-app config** once at build time, using Spark's own native config format (no custom YAML schema) so the same files work directly with `spark-submit --properties-file`.
+- Keep the framework small — apps read/write via plain `spark.table(...)` / `spark.read`/`write` calls using each env's own Iceberg catalog (named identically to `--env`) or `s3a://{env}/...` paths; no dataset abstraction layer.
 
 ## App layout
 
-Each app is a Python package under `spark_app/` whose `app.py` defines exactly one concrete `SparkAppBase`
-subclass — either a `SparkBatchAppBase` app (ymd/hms-partitioned, requires `app.conf`) or a `SparkOpsAppBase` app
-(one-off/maintenance, `app.conf` optional):
+Each app is a Python package under `spark_app/` whose `app.py` defines exactly one concrete `SparkAppBase` subclass — either a `SparkBatchAppBase` app (ymd/hms-partitioned, requires `app.conf`) or a `SparkOpsAppBase` app (one-off/maintenance, `app.conf` optional):
 
 ```
 spark_app/
@@ -43,22 +38,20 @@ mise run spark-app \
   --hms 120000
 ```
 
-`--ymd`/`--hms` are required only when `--app_name` resolves to a `SparkBatchAppBase` subclass (`AppFactory` checks
-this after importing the app class); `SparkOpsAppBase` apps reject them.
+`--ymd`/`--hms` are required only when `--app_name` resolves to a `SparkBatchAppBase` subclass (`AppFactory` checks this after importing the app class); `SparkOpsAppBase` apps reject them.
 
-Package depth is not limited — e.g. `mart.orders.daily_summary` maps to `spark_app/mart/orders/daily_summary/app.py`.
-Intermediate directories must be valid Python packages (`__init__.py`).
+Package depth is not limited — e.g. `mart.orders.daily_summary` maps to `spark_app/mart/orders/daily_summary/app.py`. Intermediate directories must be valid Python packages (`__init__.py`).
 
 ## `--env local` vs `--env homelab`
 
-- **`--env local`**: `mise run sample` runs `uv run python -m spark_app.entrypoint ...` directly — a plain local
-  process, `spark.master=local[*]`.
-- **`--env homelab`**: `mise run sample --env homelab` wraps the same `entrypoint.py` in
-  `spark-submit --deploy-mode cluster --master k8s://...` (no Spark Operator/CRD). `spark-submit` creates the
-  driver pod and exits; `entrypoint.py` itself never knows or cares which context it's running in — it always just
-  does `AppFactory().build().execute()`. See [config.md](spark-app/config.md) for what has to be known before the
-  pod exists (driver's own image/resources, in each app's `app.conf`) versus what's resolved once the app starts
-  (catalog/S3/executor config, in `spark_app/config/{env}/spark.conf`).
+`mise run spark-app` / `sample` / `sample:ingest` all forward to `spark_app/submit.py` (`uv run python -m spark_app.submit ...`), which decides once, per invocation, which command to run:
+
+- **`--env local`**: `submit.py` runs `python -m spark_app.entrypoint ...` directly — a plain local process, `spark.master=local[*]`.
+- **`--env homelab`**: `submit.py` runs `spark-submit --deploy-mode cluster --master k8s://... ... local:///opt/app/spark_app/entrypoint.py ...` (no Spark Operator/CRD). `spark-submit` creates the driver pod and exits; `entrypoint.py` itself never knows or cares which context it's running in — it always just does `AppFactory().build().execute()`.
+
+This branch deliberately does **not** live inside `entrypoint.py`: it's a pre-launch "which command do I run" decision (in-process exec vs. shelling out to `spark-submit`), not one process behaving differently at runtime, so putting it in `entrypoint.py` would give it nothing reliable to branch on. `submit.py` is deliberately blind to app classes and `--ymd`/`--hms` — it just forwards whatever args it's given, unchanged; `AppFactory` (see below) is still the only place that requires `--ymd`/`--hms` for `SparkBatchAppBase` apps and raises if they're missing. `mise run sample`/`sample:ingest` know their target app is a batch app, so they compute `--ymd`/`--hms` via shell `date` and pass them through explicitly; `mise run spark-app` doesn't know the target app ahead of time, so its caller must supply them. `submit.py` is meant to be the one entry point every caller — mise today, a future Airflow `KubernetesPodOperator` DAG task — invokes identically. `catalog:apply`/`catalog:drop` bypass `submit.py` and call `entrypoint.py` directly regardless of `--env`, since `CatalogDdlApp` only ever needs a local driver reaching homelab's externally-exposed endpoints, never real distributed executors.
+
+See [config.md](spark-app/config.md) for what has to be known before the pod exists (driver's own image/resources, in each app's `app.conf`) versus what's resolved once the app starts (catalog/S3/ executor config, in `spark_app/config/{env}/spark.conf`).
 
 ## Class hierarchy
 
@@ -96,35 +89,32 @@ classDiagram
     SparkOpsAppBase <|-- CatalogDdlApp
 ```
 
-`SparkBatchAppBase` and `SparkOpsAppBase` are **siblings**, not parent/child. Both fill the same hooks that
-`SparkAppBase.execute()` calls; each fills them differently. See
-[lifecycle.md](spark-app/lifecycle.md#the-one-idea-a-template-method-with-holes) for the hook-by-hook breakdown.
+`SparkBatchAppBase` and `SparkOpsAppBase` are **siblings**, not parent/child. Both fill the same hooks that `SparkAppBase.execute()` calls; each fills them differently. See [lifecycle.md](spark-app/lifecycle.md#the-one-idea-a-template-method-with-holes) for the hook-by-hook breakdown.
 
-| Base | ymd/hms | `app.conf` | Example apps |
-| --- | --- | --- | --- |
-| `SparkBatchAppBase` | required | required | `OrdersIngestApp`, `OrdersSummaryApp` |
-| `SparkOpsAppBase` | rejected | optional | `CatalogDdlApp` (+ future Iceberg compaction) |
+| Base                | ymd/hms  | `app.conf` | Example apps                                  |
+| ------------------- | -------- | ---------- | --------------------------------------------- |
+| `SparkBatchAppBase` | required | required   | `OrdersIngestApp`, `OrdersSummaryApp`         |
+| `SparkOpsAppBase`   | rejected | optional   | `CatalogDdlApp` (+ future Iceberg compaction) |
 
 ## Core components
 
 | Class / function | Module | Role |
 | --- | --- | --- |
 | **AppFactory** | `common/app_factory.py` | **Factory** — parse CLI, import & find the app class, require `--ymd`/`--hms` only for Batch apps |
+| **submit** | `submit.py` | **Dispatcher** — decides `--env local` (in-process) vs `--env homelab` (`spark-submit` subprocess); blind to app classes, forwards `--ymd`/`--hms` unchanged |
 | **ConfigLoader** | `common/config/loader.py` | `load_global(env)` and `load(app_name, env)`; `${VAR}` expand via `config/merge.expand_env` |
 | **SparkAppBase** | `common/bases/base.py` | **Template Method** — fixed lifecycle: load config → build spark → `_prepare` → `_log_startup` → `run` → stop |
 | **SparkBatchAppBase** | `common/bases/batch.py` | ymd/hms, required `app.conf` |
 | **SparkOpsAppBase** | `common/bases/ops.py` | No ymd/hms; `app.conf` optional |
 | **build_spark_session** | `common/spark_session.py` | Pure `(app_name, config) → SparkSession`, shared by app bases and notebooks |
 
-Supporting modules: `config/merge.py` (`deep_merge`, `expand_env`, `load_properties`), `bases/logging.py`
-(`log_batch_startup`, `log_ops_startup`).
+Supporting modules: `config/merge.py` (`deep_merge`, `expand_env`, `load_properties`), `bases/logging.py` (`log_batch_startup`, `log_ops_startup`).
 
 ## Testing
 
 `tests/` contains **framework smoke tests only** — mock-based, no Docker/MinIO/Spark cluster required.
 
-Coverage: `ConfigLoader` (merge + env substitution), `AppFactory`, `SparkAppBase` / `SparkBatchAppBase` /
-`SparkOpsAppBase`, `CatalogDdlApp`.
+Coverage: `ConfigLoader` (merge + env substitution), `AppFactory`, `SparkAppBase` / `SparkBatchAppBase` / `SparkOpsAppBase`, `CatalogDdlApp`.
 
 Integration / E2E tests against real infra are not included yet.
 

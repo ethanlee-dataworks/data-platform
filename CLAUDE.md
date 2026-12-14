@@ -1,0 +1,46 @@
+# CLAUDE.md
+
+This file provides guidance to Claude Code (claude.ai/code) when working with code in this repository.
+
+## Project
+
+Data platform repo for running Spark apps (PySpark 4.1.2 + Iceberg). Single Python package (`spark_app/`, hatchling wheel), managed with `mise` (Python version + task runner) and `uv` (deps/venv). Two execution targets: `local` (docker-compose MinIO/Postgres/Iceberg-REST) and `homelab` (real k8s cluster at `k8s.revelly.io`, namespace `compute`).
+
+## Commands
+
+Always use `mise run <task>`, not raw `uv`/`pytest`/`ruff`/`sqlfluff` invocations.
+
+- `mise run setup` — installs Python 3.12 + `uv sync`
+- `mise run format` — ruff (`check --fix` + `format`) + sqlfluff fix (sparksql dialect) + prettier (markdown). Subtasks `format:py` / `format:sql` / `format:docs` take `-f/--file <path>` to scope. There is no separate lint-only task — lint is bundled into `format:py`/`format:sql` with `--fix`.
+- `mise run test` — `uv run pytest`. `tests/` is framework smoke tests only (mocked `spark` fixture, no real Spark/Docker needed).
+- `mise run infra:up` / `infra:down` — local MinIO+Postgres+Iceberg-REST stack (docker compose)
+- `mise run catalog:apply --env <env> --layer <l> --domain <d> --table <t>` (+ `catalog:drop ... --drop true`)
+- `mise run spark-app -- --app_name <dotted> --env <local|homelab|aws> [--ymd --hms] [--key value ...]` — generic runner via `spark_app.submit`; caller must supply `--ymd`/`--hms` themselves if the target app needs them (this task doesn't know the app's type)
+- `mise run sample:ingest` / `mise run sample` — runs `sample.orders_ingest` / `sample.orders_summary` via `spark_app.submit`, auto-computing `--ymd`/`--hms` via shell `date` (these two tasks know their target apps are `SparkBatchAppBase`); `-e local` (default) executes in-process, `-e homelab` dispatches a real `spark-submit --deploy-mode cluster` (no Spark Operator/CRD — plain client-mode submit)
+- `mise run homelab:sync-secret` — syncs `.env.homelab` into k8s Secret `spark-homelab-env` (ns `compute`)
+
+CI (`.github/workflows/build-spark-image.yml`) only builds/pushes the Spark Docker image on changes under `spark_app/**`, `pyproject.toml`, `uv.lock`, `docker/spark/**` — it does not run tests or lint. `mise run test`/`mise run format` are manual disciplines.
+
+## Architecture
+
+- `spark_app/common/bases/`: `SparkAppBase` (abstract; template method `execute()` builds the session, then `_prepare()` → `_log_startup()` → `run()`, stops in `finally`) has two **sibling** subclasses:
+  - `SparkBatchAppBase` — ymd/hms + `DatasetContext`, requires the app's `app.conf`. For partitioned ETL apps (`sample.orders_ingest`, `sample.orders_summary`).
+  - `SparkOpsAppBase` — no ymd/hms, `app.conf` optional. For one-off/maintenance apps (`catalog.ddl`; future: compaction/snapshot-expiry family).
+  - Naming: new sibling subclasses must keep the shared `<Category>AppBase` suffix (e.g. don't introduce `SparkJobBase` — it breaks the pattern that makes siblings recognizable by name). Leaf/concrete classes (never subclassed further) don't get a `*Base` suffix, e.g. `CatalogDdlApp`, `OrdersIngestApp`.
+- `AppFactory` (`spark_app/common/app_factory.py`) resolves `--app_name` (dotted → `spark_app/{app_name}/app.py`), requires exactly one concrete `SparkAppBase` subclass per module, and requires `--ymd`/`--hms` iff the resolved class is a `SparkBatchAppBase`.
+- Config is **not YAML** — Spark-native `key value` properties files, so they double directly as `spark-submit --properties-file` input. Merge = `deep_merge(spark_app/config/{env}/spark.conf, app's own app.conf)` (app wins). `${VAR}` is expanded from `os.environ` (loaded from `.env.{env}` via python-dotenv); a missing var raises.
+- Driver-pod resources (`spark.driver.memory`, `spark.kubernetes.driver.request/limit.cores`) live in each app's `app.conf` because they're needed _before_ `spark-submit` creates the pod. Catalog/S3/executor config lives in `spark_app/config/{env}/spark.conf` because it's resolved _after_ the pod starts, inside `entrypoint.py`.
+- `entrypoint.py` is deliberately context-agnostic — it never detects local vs. cluster; it just runs `AppFactory().build().execute()`. The local-vs-homelab choice (direct exec vs. `spark-submit --deploy-mode cluster`) lives in `spark_app/submit.py`, a thin dispatcher that `subprocess.run()`s either `python -m spark_app.entrypoint ...` (local) or `spark-submit --deploy-mode cluster ... local:///opt/app/spark_app/entrypoint.py ...` (homelab). `submit.py` is deliberately blind to app classes and `--ymd`/`--hms` semantics — it just forwards whatever args it's given, unchanged; `AppFactory` (inside whichever `entrypoint.py` process ends up running) is still the sole place that requires `--ymd`/`--hms` for `SparkBatchAppBase` apps and raises if missing. Callers that know their target app is a batch app (mise's `sample`/`sample:ingest` tasks) compute `--ymd`/`--hms` via shell `date` and pass them through explicitly, same as before this dispatcher existed; the generic `spark-app` task doesn't, so its caller must supply them. `mise.toml`'s `spark-app`/`sample`/`sample:ingest` tasks all forward to `uv run python -m spark_app.submit` — `submit.py` is meant to be the same entry point any future non-mise caller (e.g. an Airflow `KubernetesPodOperator` DAG task) invokes too, which is why the dispatch logic lives in a reusable Python module rather than inlined mise shell script. `catalog:apply`/`catalog:drop` deliberately bypass `submit.py` and call `entrypoint.py` directly regardless of `--env` — `CatalogDdlApp` only ever needs a local driver reaching homelab's externally-exposed endpoints directly, never real distributed executors.
+- `catalog/ddl/{layer}/{domain}/{table}.sql` (layers: `raw`/`refined`/`mart`) — `CatalogDdlApp` (`spark_app/catalog/ddl/app.py`) template-substitutes `${catalog}` (= `env`), `${warehouse}` (`s3a://{catalog}`), `${layer}`, `${domain}`, `${table}`; auto-creates the two-level namespace; splits the file on `;` and executes statements individually.
+- `local` env registers a second Iceberg catalog named `homelab` purely for cross-env reads (`spark.table("homelab.raw.orders")`), authenticated via `.env.local`'s `*_HOMELAB` Polaris/S3 credentials.
+
+## Conventions
+
+- Commits: single-line message, no body, no `Co-authored-by` trailer. Feature commits are a capitalized descriptive sentence with no type prefix; `chore:` prefix for chores only. Split work into small dependency-ordered commits when asked.
+- Solo project — commits go straight to `main`, no branch/PR workflow.
+- Ruff line-length 120. sqlfluff dialect `sparksql`, rule `RF05` excluded (false-positives on Iceberg `TBLPROPERTIES` keys).
+
+## Env setup
+
+- `.env.local` / `.env.homelab` are gitignored; copy from the committed `.env.{env}.example`. `ConfigLoader.load_global(env)` raises `FileNotFoundError` if the file is missing.
+- `mise run infra:up` must be running before local Spark apps that touch MinIO/Iceberg REST.

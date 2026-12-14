@@ -7,7 +7,7 @@ from pathlib import Path
 from spark_app.common.bases.base import SparkAppBase
 from spark_app.common.bases.batch import SparkBatchAppBase
 from spark_app.common.bases.ops import SparkOpsAppBase
-from spark_app.common.config.loader import ConfigLoader
+from spark_app.common.config.loader import ConfigLoader, add_app_env_args
 
 # Root package name for imports. Change this if the top-level package is renamed.
 SPARK_APP_PACKAGE = "spark_app"
@@ -67,8 +67,7 @@ class AppFactory:
 
     def _parse_args(self, argv: list[str] | None):
         parser = argparse.ArgumentParser()
-        parser.add_argument("--app_name", required=True)
-        parser.add_argument("--env", required=True, choices=["local", "homelab", "aws"])
+        add_app_env_args(parser)
         parser.add_argument("--ymd", required=False, default=None, type=_parse_ymd)
         parser.add_argument("--hms", required=False, default=None, type=_parse_hms)
 

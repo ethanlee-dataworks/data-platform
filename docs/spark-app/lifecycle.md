@@ -41,10 +41,7 @@ def main():
     app.execute()
 ```
 
-That is the entire entrypoint. Two lines: build an app object, run it. No app-specific logic lives here, and no
-env-specific branching either — the same code runs whether it's a plain local process (`--env local`) or the
-driver pod created by `spark-submit --deploy-mode cluster` (`--env homelab`). One entrypoint serves every app in
-every env.
+That is the entire entrypoint. Two lines: build an app object, run it. No app-specific logic lives here, and no env-specific branching either — the same code runs whether it's a plain local process (`--env local`) or the driver pod created by `spark-submit --deploy-mode cluster` (`--env homelab`). One entrypoint serves every app in every env.
 
 ### 2. `AppFactory.build()` — CLI → app object
 
@@ -63,8 +60,7 @@ When the app object is constructed, it builds its own merged config (unless a ca
 self._config = config if config is not None else self._load_config()
 ```
 
-`_load_config()` = global config for the env **+** the `load_overlay_config()` hook. For a Batch app the overlay is
-its `app.conf`; for an Ops app it is empty. Details in [config.md](config.md).
+`_load_config()` = global config for the env **+** the `load_overlay_config()` hook. For a Batch app the overlay is its `app.conf`; for an Ops app it is empty. Details in [config.md](config.md).
 
 ### 4. `execute()` — the fixed lifecycle
 
@@ -72,8 +68,7 @@ Now the template method above runs. The only per-app difference is which hooks f
 
 - `_build_spark()` → a `SparkSession` from the merged `spark.*` config
 - `_log_startup()` → prints env / app / ymd / hms / config
-- `run(spark)` → **your code** — reads/writes via `spark.table("local.raw.orders")` /
-  `spark.read.parquet(f"s3a://{self.env}/...")` etc. directly, the only method `OrdersSummaryApp` actually defines
+- `run(spark)` → **your code** — reads/writes via `spark.table("local.raw.orders")` / `spark.read.parquet(f"s3a://{self.env}/...")` etc. directly, the only method `OrdersSummaryApp` actually defines
 
 ## Sequence diagram
 
@@ -107,13 +102,13 @@ Before the split, `SparkAppBase` held ymd/hms, config loading, and the lifecycle
 
 Every app implements only `run(self, spark)`. Available members:
 
-| Member | Available on | Description |
-| --- | --- | --- |
-| `self.app_name`, `self.env` | all apps | as passed on the CLI |
-| `self.config` | all apps | merged config dict (see [config.md](config.md)) |
-| `self.extra_args` | all apps | CLI key-value pairs after the known args |
-| `self.logger` | all apps | logger named for the app module |
-| `self.ymd`, `self.hms` | Batch only | partition date/time from the CLI |
+| Member                      | Available on | Description                                     |
+| --------------------------- | ------------ | ----------------------------------------------- |
+| `self.app_name`, `self.env` | all apps     | as passed on the CLI                            |
+| `self.config`               | all apps     | merged config dict (see [config.md](config.md)) |
+| `self.extra_args`           | all apps     | CLI key-value pairs after the known args        |
+| `self.logger`               | all apps     | logger named for the app module                 |
+| `self.ymd`, `self.hms`      | Batch only   | partition date/time from the CLI                |
 
 ## Where to look next
 

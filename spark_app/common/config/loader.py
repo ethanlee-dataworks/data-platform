@@ -1,8 +1,21 @@
+import argparse
 from pathlib import Path
 
 from dotenv import load_dotenv
 
 from spark_app.common.config.merge import deep_merge, expand_env, load_properties
+
+ENV_CHOICES = ("local", "homelab", "aws")
+
+
+def add_app_env_args(parser: argparse.ArgumentParser) -> None:
+    """Add the --app_name/--env pair shared by every spark_app CLI entry point.
+
+    Kept dependency-light (no pyspark import) so submit.py can use it without paying
+    the cost of importing the app framework just to dispatch a subprocess.
+    """
+    parser.add_argument("--app_name", required=True)
+    parser.add_argument("--env", required=True, choices=ENV_CHOICES)
 
 
 class ConfigLoader:

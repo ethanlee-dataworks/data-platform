@@ -1,25 +1,19 @@
 # Config
 
-How an app's merged config is assembled, why config files are in Spark's own native format instead of YAML, and
-what has to be known before a homelab submission versus what's resolved once the app starts.
+How an app's merged config is assembled, why config files are in Spark's own native format instead of YAML, and what has to be known before a homelab submission versus what's resolved once the app starts.
 
 Back to the [framework overview](../spark-app-framework.md) · lifecycle context in [lifecycle.md](lifecycle.md).
 
 ## Files are Spark-native properties, not YAML
 
-`spark_app/config/{env}/spark.conf` and each app's `spark_app/{app_name}/app.conf` use the same format as Spark's
-own `spark-defaults.conf` — one `key value` pair per line, `#` comments, no nesting:
+`spark_app/config/{env}/spark.conf` and each app's `spark_app/{app_name}/app.conf` use the same format as Spark's own `spark-defaults.conf` — one `key value` pair per line, `#` comments, no nesting:
 
 ```
 spark.sql.shuffle.partitions 4
 spark.sql.catalog.local.uri ${ICEBERG_REST_URI}
 ```
 
-This is deliberate: it means an app's `app.conf` can be handed to `spark-submit --properties-file` directly, with
-zero custom rendering step — see [Submit-time vs session-time](#submit-time-vs-session-time-config) below. Only
-`spark.*` conf keys live here; there is no app-level dataset/catalog schema anymore — apps call
-`spark.table(...)` / `spark.read`/`write` directly using each env's own catalog name (`local`, `homelab`, ...) or
-`s3a://{env}/...` paths, since the catalog name always matches `--env`.
+This is deliberate: it means an app's `app.conf` can be handed to `spark-submit --properties-file` directly, with zero custom rendering step — see [Submit-time vs session-time](#submit-time-vs-session-time-config) below. Only `spark.*` conf keys live here; there is no app-level dataset/catalog schema anymore — apps call `spark.table(...)` / `spark.read`/`write` directly using each env's own catalog name (`local`, `homelab`, ...) or `s3a://{env}/...` paths, since the catalog name always matches `--env`.
 
 ## The merge pipeline
 
@@ -88,39 +82,26 @@ spark = build_spark_session("notebooks", ConfigLoader.load_global("local"))
 
 ## Submit-time vs session-time config
 
-For `--env homelab`, some settings have to exist **before** the driver pod does, and some only matter **after**
-`entrypoint.py` starts running inside it. Mixing these up either breaks submission (spark-submit can't create a
-pod without an image/namespace) or, worse, silently breaks `--env local` (an app-specific `spark.master` merged
-into every env's session would override `local[*]`).
+For `--env homelab`, some settings have to exist **before** the driver pod does, and some only matter **after** `entrypoint.py` starts running inside it. Mixing these up either breaks submission (spark-submit can't create a pod without an image/namespace) or, worse, silently breaks `--env local` (an app-specific `spark.master` merged into every env's session would override `local[*]`).
 
-| | Needed at `spark-submit` time | Needed at SparkSession-creation time |
+|  | Needed at `spark-submit` time | Needed at SparkSession-creation time |
 | --- | --- | --- |
-| **Same for every app** | image, namespace, service account — passed as literal `--conf` flags in the `mise run sample --env homelab` command itself, never in a conf file | `spark_app/config/{env}/spark.conf`: catalog/S3 (secrets via `${VAR}`), executor sizing |
-| **Varies per app / tuned often** | each app's own `app.conf`: driver's own pod resources (`spark.driver.memory`, `spark.kubernetes.driver.request/limit.cores`) + `spark.kubernetes.driver.secretKeyRef.*` (secret **references**, not values — see below); override any of these ad hoc with `mise run sample --env homelab --driver-memory 2g` | app's `app.conf`, merged over `spark.conf` same as any other override |
+| **Same for every app** | image, namespace, service account — constructed as literal `--conf` flags by `spark_app/submit.py` itself, never in a conf file | `spark_app/config/{env}/spark.conf`: catalog/S3 (secrets via `${VAR}`), executor sizing |
+| **Varies per app / tuned often** | each app's own `app.conf`: driver's own pod resources (`spark.driver.memory`, `spark.kubernetes.driver.request/limit.cores`) + `spark.kubernetes.driver.secretKeyRef.*` (secret **references**, not values — see below) | app's `app.conf`, merged over `spark.conf` same as any other override |
 
-Why driver resources live in `app.conf` and get passed straight to `spark-submit --properties-file`: they decide
-the driver pod's own `resources.requests`/`limits`, which are fixed at pod-creation time — by the time
-`entrypoint.py`'s `.config()` calls run, the pod already exists and re-setting them has no effect. Executor sizing
-doesn't have this problem (executors are requested by the already-running driver), so it stays in `spark.conf`
-where `ConfigLoader` picks it up normally.
+Why driver resources live in `app.conf` and get passed straight to `spark-submit --properties-file`: they decide the driver pod's own `resources.requests`/`limits`, which are fixed at pod-creation time — by the time `entrypoint.py`'s `.config()` calls run, the pod already exists and re-setting them has no effect. Executor sizing doesn't have this problem (executors are requested by the already-running driver), so it stays in `spark.conf` where `ConfigLoader` picks it up normally.
 
-`app.conf` values are safe to also merge into `--env local` sessions — none of the k8s-only keys mean anything
-under `local[*]`, so they're simply ignored there.
+`app.conf` values are safe to also merge into `--env local` sessions — none of the k8s-only keys mean anything under `local[*]`, so they're simply ignored there.
 
 ### Secrets: `secretKeyRef`, never literal values
 
-`spark.conf`'s catalog/S3 config uses `${VAR}` placeholders resolved by `ConfigLoader` from `.env.{env}` — fine for
-session-time config, since that substitution happens in Python before `.config()` is called. It does **not** work
-for `--properties-file` (Spark's own properties parser has no `${VAR}` support), so `app.conf` never contains
-secret values directly. Instead it references a pre-existing k8s Secret:
+`spark.conf`'s catalog/S3 config uses `${VAR}` placeholders resolved by `ConfigLoader` from `.env.{env}` — fine for session-time config, since that substitution happens in Python before `.config()` is called. It does **not** work for `--properties-file` (Spark's own properties parser has no `${VAR}` support), so `app.conf` never contains secret values directly. Instead it references a pre-existing k8s Secret:
 
 ```
 spark.kubernetes.driver.secretKeyRef.ICEBERG_REST_URI spark-homelab-env:ICEBERG_REST_URI
 ```
 
-kubelet resolves `<secret-name>:<key>` into a real env var only once the driver container actually starts — the
-value itself never appears in git, in the spark-submit command, or in `app.conf`. The Secret is created once (not
-per submission) via `mise run homelab:sync-secret`.
+kubelet resolves `<secret-name>:<key>` into a real env var only once the driver container actually starts — the value itself never appears in git, in the spark-submit command, or in `app.conf`. The Secret is created once (not per submission) via `mise run homelab:sync-secret`.
 
 ## What lives where
 
@@ -130,4 +111,4 @@ per submission) via `mise run homelab:sync-secret`.
 | executor sizing | ✅ (default) | override if a job needs a different shape |
 | driver's own pod resources (`--env homelab`) | — | ✅ |
 | secret references for the driver pod | — | ✅ |
-| image / namespace / service account | — | neither — literal `--conf` flags in the mise task, same for every app |
+| image / namespace / service account | — | neither — literal `--conf` flags constructed by `spark_app/submit.py`, same for every app |

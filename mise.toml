@@ -75,74 +75,40 @@ run = "uv run python -m spark_app.entrypoint --app_name catalog.ddl --drop true"
 # ── Spark apps ───────────────────────────────────────────────────────
 
 [tasks.spark-app]
-description = "Run a Spark app via entrypoint"
+description = "Run a Spark app via spark_app/submit.py (local direct-exec or homelab spark-submit dispatch)"
 raw_args = true
-run = "uv run python -m spark_app.entrypoint"
+run = "uv run python -m spark_app.submit"
 
 [tasks."sample:ingest"]
-description = "Run sample.orders_ingest. --env local (default, requires infra:up + catalog:apply): direct execution. --env homelab: spark-submit --deploy-mode cluster (no operator/CRD)."
+description = "Run sample.orders_ingest via spark_app/submit.py. --env local (default, requires infra:up + catalog:apply): direct execution. --env homelab: spark-submit --deploy-mode cluster (no operator/CRD)."
 usage = '''
 flag "-e --env <env>" help="local | homelab (default: local)"
-flag "--driver-memory <mem>" help="--env homelab only (default: 512m)"
-flag "--driver-cores <cores>" help="--env homelab only, k8s request=limit (default: 200m)"
 '''
 run = '''
 set -eu
-ENV="${usage_env:-local}"
 YMD=$(date +%Y-%m-%d)
 HMS=$(date +%H%M%S)
-if [ "$ENV" = "local" ]; then
-  uv run python -m spark_app.entrypoint --app_name sample.orders_ingest --env local --ymd "$YMD" --hms "$HMS"
-elif [ "$ENV" = "homelab" ]; then
-  uv run spark-submit \
-    --master k8s://https://k8s.revelly.io \
-    --deploy-mode cluster \
-    --conf spark.kubernetes.container.image=ghcr.io/revelly-io/data-platform/spark:main-latest \
-    --conf spark.kubernetes.container.image.pullPolicy=Always \
-    --conf spark.kubernetes.namespace=compute \
-    --conf spark.kubernetes.authenticate.driver.serviceAccountName=spark-operator-spark \
-    --properties-file spark_app/sample/orders_ingest/app.conf \
-    ${usage_driver_memory:+--conf spark.driver.memory=$usage_driver_memory} \
-    ${usage_driver_cores:+--conf spark.kubernetes.driver.request.cores=$usage_driver_cores --conf spark.kubernetes.driver.limit.cores=$usage_driver_cores} \
-    local:///opt/app/spark_app/entrypoint.py \
-    --app_name sample.orders_ingest --env homelab --ymd "$YMD" --hms "$HMS"
-else
-  echo "unsupported --env: $ENV (local | homelab)" >&2
-  exit 1
-fi
+uv run python -m spark_app.submit \
+  --app_name sample.orders_ingest \
+  --env "${usage_env:-local}" \
+  --ymd "$YMD" \
+  --hms "$HMS"
 '''
 
 [tasks.sample]
-description = "Run sample.orders_summary. --env local (default, requires infra:up): direct execution. --env homelab: spark-submit --deploy-mode cluster (no operator/CRD)."
+description = "Run sample.orders_summary via spark_app/submit.py. --env local (default, requires infra:up): direct execution. --env homelab: spark-submit --deploy-mode cluster (no operator/CRD)."
 usage = '''
 flag "-e --env <env>" help="local | homelab (default: local)"
-flag "--driver-memory <mem>" help="--env homelab only (default: 512m)"
-flag "--driver-cores <cores>" help="--env homelab only, k8s request=limit (default: 200m)"
 '''
 run = '''
 set -eu
-ENV="${usage_env:-local}"
 YMD=$(date +%Y-%m-%d)
 HMS=$(date +%H%M%S)
-if [ "$ENV" = "local" ]; then
-  uv run python -m spark_app.entrypoint --app_name sample.orders_summary --env local --ymd "$YMD" --hms "$HMS"
-elif [ "$ENV" = "homelab" ]; then
-  uv run spark-submit \
-    --master k8s://https://k8s.revelly.io \
-    --deploy-mode cluster \
-    --conf spark.kubernetes.container.image=ghcr.io/revelly-io/data-platform/spark:main-latest \
-    --conf spark.kubernetes.container.image.pullPolicy=Always \
-    --conf spark.kubernetes.namespace=compute \
-    --conf spark.kubernetes.authenticate.driver.serviceAccountName=spark-operator-spark \
-    --properties-file spark_app/sample/orders_summary/app.conf \
-    ${usage_driver_memory:+--conf spark.driver.memory=$usage_driver_memory} \
-    ${usage_driver_cores:+--conf spark.kubernetes.driver.request.cores=$usage_driver_cores --conf spark.kubernetes.driver.limit.cores=$usage_driver_cores} \
-    local:///opt/app/spark_app/entrypoint.py \
-    --app_name sample.orders_summary --env homelab --ymd "$YMD" --hms "$HMS"
-else
-  echo "unsupported --env: $ENV (local | homelab)" >&2
-  exit 1
-fi
+uv run python -m spark_app.submit \
+  --app_name sample.orders_summary \
+  --env "${usage_env:-local}" \
+  --ymd "$YMD" \
+  --hms "$HMS"
 '''
 
 # ── homelab k8s submission prerequisites ────────────────────────────
