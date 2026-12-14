@@ -2,9 +2,8 @@ name: Build Spark image
 
 # Builds on every push that could change the runtime env or app code, tagged by branch
 # so concurrent branches/developers never overwrite each other's image (see
-# docker/spark/Dockerfile, infra/homelab/submit.py). No separate dev/prod build path —
-# main gets the same treatment as any other branch, submit.py just defaults --branch to
-# "main".
+# docker/spark/Dockerfile). No separate dev/prod build path — main gets the same
+# treatment as any other branch; spark_app/submit.py always runs main-latest.
 on:
   push:
     branches:

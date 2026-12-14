@@ -59,7 +59,7 @@ Entering the project directory auto-activates `.venv` (`python.uv_venv_auto`).
 mise run jupyter   # opens notebooks/
 ```
 
-Get a `SparkSession` using the same global-config as the app framework:
+Get a `SparkSession` using the same env config (`spark_app/config/{env}/spark.conf`) as the app framework:
 
 ```python
 from spark_app.common.config.loader import ConfigLoader

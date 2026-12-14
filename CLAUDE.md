@@ -40,6 +40,11 @@ CI (`.github/workflows/build-spark-image.yml`) only builds/pushes the Spark Dock
 - Solo project — commits go straight to `main`, no branch/PR workflow.
 - Ruff line-length 120. sqlfluff dialect `sparksql`, rule `RF05` excluded (false-positives on Iceberg `TBLPROPERTIES` keys).
 
+## Docs
+
+- `docs/` is for external readers and is written in English.
+- Korean notes, progress logs, and anything not meant for sharing go under `work/` (gitignored).
+
 ## Env setup
 
 - `.env.local` / `.env.homelab` are gitignored; copy from the committed `.env.{env}.example`. `ConfigLoader.load_global(env)` raises `FileNotFoundError` if the file is missing.
