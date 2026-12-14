@@ -49,9 +49,9 @@ jobs:
           file: docker/spark/Dockerfile
           push: true
           tags: |
-            ghcr.io/revelly-io/data-platform/spark:${{ steps.vars.outputs.branch_slug }}-latest
-            ghcr.io/revelly-io/data-platform/spark:${{ steps.vars.outputs.branch_slug }}-${{ steps.vars.outputs.timestamp }}
+            ghcr.io/ethanlee-dataworks/data-platform/spark:${{ steps.vars.outputs.branch_slug }}-latest
+            ghcr.io/ethanlee-dataworks/data-platform/spark:${{ steps.vars.outputs.branch_slug }}-${{ steps.vars.outputs.timestamp }}
           # Layer cache lives in GHCR so ephemeral runners can reuse unchanged layers
           # (base image, jars, uv sync) and only rebuild what a commit actually touched.
-          cache-from: type=registry,ref=ghcr.io/revelly-io/data-platform/spark:buildcache
-          cache-to: type=registry,ref=ghcr.io/revelly-io/data-platform/spark:buildcache,mode=max
+          cache-from: type=registry,ref=ghcr.io/ethanlee-dataworks/data-platform/spark:buildcache
+          cache-to: type=registry,ref=ghcr.io/ethanlee-dataworks/data-platform/spark:buildcache,mode=max

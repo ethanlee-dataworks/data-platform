@@ -18,7 +18,7 @@ from spark_app.common.config.loader import ConfigLoader, add_app_env_args
 ENTRYPOINT_MODULE = "spark_app.entrypoint"
 HOMELAB_ENTRYPOINT_PATH = "local:///opt/app/spark_app/entrypoint.py"
 HOMELAB_MASTER = "k8s://https://k8s.revelly.io"
-HOMELAB_IMAGE = "ghcr.io/revelly-io/data-platform/spark:main-latest"
+HOMELAB_IMAGE = "ghcr.io/ethanlee-dataworks/data-platform/spark:main-latest"
 HOMELAB_NAMESPACE = "compute"
 HOMELAB_SERVICE_ACCOUNT = "spark-operator-spark"
 
