@@ -1,7 +1,10 @@
 import os
+import re
 from pathlib import Path
-from string import Template
 from typing import Any
+
+# ${VAR} or ${VAR:-default}
+_PLACEHOLDER = re.compile(r"\$\{(\w+)(?::-([^}]*))?\}")
 
 
 def load_properties(path: Path) -> dict[str, str]:
@@ -42,7 +45,12 @@ def expand_env(config: dict[str, Any]) -> dict[str, Any]:
 
 
 def _expand_string(value: str) -> str:
-    try:
-        return Template(value).substitute(os.environ)
-    except KeyError as exc:
-        raise ValueError(f"Missing environment variable: {exc.args[0]}") from None
+    def replace(match: re.Match) -> str:
+        name, default = match.group(1), match.group(2)
+        if name in os.environ:
+            return os.environ[name]
+        if default is not None:
+            return default
+        raise ValueError(f"Missing environment variable: {name}")
+
+    return _PLACEHOLDER.sub(replace, value)

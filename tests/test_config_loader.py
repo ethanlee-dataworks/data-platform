@@ -53,3 +53,14 @@ def test_load_resolves_env_placeholders(config_loader_root, test_app_name, monke
     config = ConfigLoader.load(test_app_name, env="local")
 
     assert config["spark.hadoop.fs.s3a.access.key"] == "from-env"
+
+
+def test_load_uses_default_for_unset_placeholder(config_loader_root, test_app_name, monkeypatch):
+    monkeypatch.delenv("UNSET_VAR", raising=False)
+    monkeypatch.setenv("SET_VAR", "from-env")
+    global_path = config_loader_root / "config" / "local" / ConfigLoader.GLOBAL_CONFIG_FILE
+    global_path.write_text("a ${UNSET_VAR:-fallback}\nb ${UNSET_VAR:-}\nc ${SET_VAR:-fallback}\n")
+
+    config = ConfigLoader.load(test_app_name, env="local")
+
+    assert (config["a"], config["b"], config["c"]) == ("fallback", "", "from-env")
