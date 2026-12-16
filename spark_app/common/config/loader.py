@@ -30,16 +30,15 @@ class ConfigLoader:
 
     @classmethod
     def load_global(cls, env: str) -> dict:
-        """Load the .env.{env} file and this env's spark.conf, ${VAR}-expanded.
+        """Load .env.{env} if present, then this env's spark.conf, ${VAR}-expanded.
 
         Self-contained (safe to call directly, e.g. from notebooks) — expansion only
         substitutes from os.environ, so expanding here vs. after merging with an app
         overlay produces the same result either way.
         """
         env_file = cls.REPO_ROOT / f".env.{env}"
-        if not env_file.is_file():
-            raise FileNotFoundError(f"Missing {env_file} (copy .env.{env}.example → .env.{env})")
-        load_dotenv(env_file)
+        if env_file.is_file():
+            load_dotenv(env_file)
 
         global_config_path = cls.GLOBAL_CONFIG_ROOT / env / cls.GLOBAL_CONFIG_FILE
         if not global_config_path.is_file():

@@ -19,11 +19,10 @@ def test_load_global_resolves_env_placeholders(config_loader_root, test_env, mon
     assert config["spark.hadoop.fs.s3a.access.key"] == "from-env"
 
 
-def test_load_global_missing_env_file_raises(config_loader_root, test_env):
+def test_load_global_without_env_file(config_loader_root, global_config, test_env):
     (config_loader_root / f".env.{test_env}").unlink()
 
-    with pytest.raises(FileNotFoundError, match=r"Missing .*/\.env\.local"):
-        ConfigLoader.load_global(test_env)
+    assert ConfigLoader.load_global(test_env) == global_config
 
 
 def test_load_merges_global_and_app_config(config_loader_root, merged_config, test_app_name, test_env):
@@ -35,13 +34,6 @@ def test_load_merges_global_and_app_config(config_loader_root, merged_config, te
 def test_load_missing_app_raises(config_loader_root, test_env):
     with pytest.raises(FileNotFoundError, match="each app must provide app.conf"):
         ConfigLoader.load("sample.no_such_app", env=test_env)
-
-
-def test_load_missing_env_file_raises(config_loader_root, test_app_name, test_env):
-    (config_loader_root / f".env.{test_env}").unlink()
-
-    with pytest.raises(FileNotFoundError, match=r"Missing .*/\.env\.local"):
-        ConfigLoader.load(test_app_name, env=test_env)
 
 
 def test_load_missing_env_variable_raises(config_loader_root, test_app_name, monkeypatch):

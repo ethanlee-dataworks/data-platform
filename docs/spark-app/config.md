@@ -18,7 +18,7 @@ This is deliberate: it means an app's `app.conf` can be handed to `spark-submit 
 ## The merge pipeline
 
 ```
-.env.{env}                          → secrets into os.environ (via load_dotenv)
+.env.{env} (optional)               → secrets into os.environ (via load_dotenv)
 spark_app/config/{env}/spark.conf   → shared infra (catalog, warehouse, spark.*)
 spark_app/{app_name}/app.conf       → per-app overrides
 ```
@@ -35,7 +35,7 @@ flowchart LR
     M --> C[["merged config dict"]]
 ```
 
-`--env` selects both the dotenv file and the config directory. `${VAR}` placeholders are substituted from `os.environ` (populated by `.env.{env}`); a missing variable raises `ValueError` rather than silently blanking.
+`--env` selects both the dotenv file and the config directory. `${VAR}` placeholders are substituted from `os.environ` (plus `.env.{env}` if it exists); a missing variable raises `ValueError` rather than silently blanking. Local's spark.conf uses none.
 
 ## Two entry points: `load_global` vs `load`
 

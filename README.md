@@ -31,11 +31,9 @@ One-time project setup:
 cd data-platform
 mise trust                       # trust mise.toml
 mise run setup                   # Python 3.12 + .venv + packages
-cp .env.local.example .env.local # required — dev credentials for the local stack
 ```
 
-Each `--env` reads its own secrets file (gitignored): `.env.local`, `.env.homelab`, …  
-Templates are committed as `.env.<env>.example`.
+`--env homelab` reads its secrets from `.env.homelab` (gitignored). `--env local` needs no secrets file.
 
 `mise run setup` runs:
 
@@ -88,7 +86,7 @@ mise run infra:up
 | SeaweedFS S3, STS | http://localhost:8333             |
 | Polaris           | http://localhost:8181/api/catalog |
 
-Every key and password in the stack is a fixed development value, committed on purpose (`docker/compose.yml`, `.env.local.example`). The setup services are safe to run again; `infra:up` repeats them each time.
+Every key and password in the stack is a fixed development value, committed on purpose (`docker/compose.yml`, `spark_app/config/local/spark.conf`). The setup services are safe to run again; `infra:up` repeats them each time.
 
 Apply Iceberg DDL (once per fresh stack, or after DDL changes):
 
