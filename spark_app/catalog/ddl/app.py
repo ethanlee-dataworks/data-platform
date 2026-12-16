@@ -14,7 +14,9 @@ from spark_app.common.config.loader import ConfigLoader
 logger = logging.getLogger(__name__)
 
 DDL_ROOT = ConfigLoader.REPO_ROOT / "catalog" / "ddl"
-LAYERS = ("raw", "refined", "mart")
+# Each layer is its own Iceberg catalog (bronze/silver/gold) and the domain is the namespace,
+# so catalog/ddl/bronze/sample/orders.sql defines bronze.sample.orders in every env.
+LAYERS = ("bronze", "silver", "gold")
 
 
 def _resolve_sql_files(layer: str | None, domain: str | None, table: str | None) -> list[Path]:
@@ -43,36 +45,28 @@ def _resolve_sql_files(layer: str | None, domain: str | None, table: str | None)
     return sorted(DDL_ROOT.rglob("*.sql"))
 
 
-def _substitute_sql(sql: str, catalog: str, layer: str, domain: str, table: str) -> str:
-    # warehouse bucket name always matches catalog name (== --env), see spark_app/config/*/spark.conf
-    values = {
-        "catalog": catalog,
-        "warehouse": f"s3a://{catalog}",
-        "layer": layer,
-        "domain": domain,
-        "table": table,
-    }
+def _substitute_sql(sql: str, layer: str, domain: str, table: str) -> str:
+    values = {"layer": layer, "domain": domain, "table": table}
     return Template(sql).safe_substitute(values)
 
 
-def _ensure_namespaces(spark: SparkSession, catalog: str, layer: str, domain: str) -> None:
-    spark.sql(f"CREATE NAMESPACE IF NOT EXISTS {catalog}.{layer}")
-    spark.sql(f"CREATE NAMESPACE IF NOT EXISTS {catalog}.{layer}.{domain}")
+def _ensure_namespace(spark: SparkSession, layer: str, domain: str) -> None:
+    spark.sql(f"CREATE NAMESPACE IF NOT EXISTS {layer}.{domain}")
 
 
-def _apply_file(spark: SparkSession, path: Path, catalog: str) -> None:
+def _apply_file(spark: SparkSession, path: Path) -> None:
     layer = path.parts[-3]
     domain = path.parts[-2]
     table = path.stem
-    _ensure_namespaces(spark, catalog, layer, domain)
-    sql = _substitute_sql(path.read_text(encoding="utf-8"), catalog, layer, domain, table)
+    _ensure_namespace(spark, layer, domain)
+    sql = _substitute_sql(path.read_text(encoding="utf-8"), layer, domain, table)
     logger.info("Applying %s", path.relative_to(DDL_ROOT))
     for statement in _split_statements(sql):
         spark.sql(statement)
 
 
-def _drop_table(spark: SparkSession, catalog: str, layer: str, domain: str, table: str) -> None:
-    qualified = f"{catalog}.{layer}.{domain}.{table}"
+def _drop_table(spark: SparkSession, layer: str, domain: str, table: str) -> None:
+    qualified = f"{layer}.{domain}.{table}"
     logger.info("Dropping %s", qualified)
     spark.sql(f"DROP TABLE IF EXISTS {qualified}")
 
@@ -90,11 +84,11 @@ class CatalogDdlApp(SparkOpsAppBase):
     """Run Iceberg table DDL under catalog/ddl/: apply (CREATE) or drop (--drop true).
 
     --layer/--domain/--table/--drop are passed through AppFactory's extra_args
-    (e.g. `--app_name catalog.ddl --env local --layer refined --domain sample --table orders`).
+    (e.g. `--app_name catalog.ddl --env local --layer bronze --domain sample --table orders`).
+    --env only picks which Polaris to talk to; table names are the same in every env.
     """
 
     def run(self, spark: SparkSession) -> None:
-        catalog = self.env
         layer = self.extra_args.get("layer")
         domain = self.extra_args.get("domain")
         table = self.extra_args.get("table")
@@ -103,7 +97,7 @@ class CatalogDdlApp(SparkOpsAppBase):
         if drop:
             if not (layer and domain and table):
                 raise ValueError("--drop requires --layer, --domain, and --table")
-            _drop_table(spark, catalog, layer, domain, table)
+            _drop_table(spark, layer, domain, table)
             return
 
         sql_files = _resolve_sql_files(layer, domain, table)
@@ -111,4 +105,4 @@ class CatalogDdlApp(SparkOpsAppBase):
             raise FileNotFoundError(f"No DDL files found under {DDL_ROOT}")
 
         for path in sql_files:
-            _apply_file(spark, path, catalog)
+            _apply_file(spark, path)

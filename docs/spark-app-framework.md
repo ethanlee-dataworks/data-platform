@@ -40,7 +40,7 @@ mise run spark-app \
 
 `--ymd`/`--hms` are required only when `--app_name` resolves to a `SparkBatchAppBase` subclass (`AppFactory` checks this after importing the app class); `SparkOpsAppBase` apps reject them.
 
-Package depth is not limited — e.g. `mart.orders.daily_summary` maps to `spark_app/mart/orders/daily_summary/app.py`. Intermediate directories must be valid Python packages (`__init__.py`).
+Package depth is not limited — e.g. `ads.attribution.daily_summary` maps to `spark_app/ads/attribution/daily_summary/app.py`. Intermediate directories must be valid Python packages (`__init__.py`).
 
 ## `--env local` vs `--env homelab`
 
@@ -112,7 +112,7 @@ Supporting modules: `config/merge.py` (`deep_merge`, `expand_env`, `load_propert
 
 ## Testing
 
-`tests/` contains **framework smoke tests only** — mock-based, no Docker/MinIO/Spark cluster required.
+`tests/` contains **framework smoke tests only** — mock-based, no Docker, object storage or Spark cluster required.
 
 Coverage: `ConfigLoader` (merge + env substitution), `AppFactory`, `SparkAppBase` / `SparkBatchAppBase` / `SparkOpsAppBase`, `CatalogDdlApp`.
 

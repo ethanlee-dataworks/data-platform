@@ -1,4 +1,5 @@
-CREATE TABLE IF NOT EXISTS ${catalog}.refined.sample.orders (
+-- No LOCATION: Polaris places the table under the catalog's base location.
+CREATE TABLE IF NOT EXISTS bronze.sample.orders (
   order_id BIGINT,
   customer_id BIGINT,
   status STRING,
@@ -6,5 +7,4 @@ CREATE TABLE IF NOT EXISTS ${catalog}.refined.sample.orders (
   order_date STRING
 )
 USING ICEBERG
-LOCATION '${warehouse}/refined/sample/orders'
 TBLPROPERTIES ('format-version' = '2')

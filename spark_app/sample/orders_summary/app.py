@@ -5,10 +5,10 @@ from spark_app.common.bases.batch import SparkBatchAppBase
 
 
 class OrdersSummaryApp(SparkBatchAppBase):
-    """Read sample orders parquet from MinIO, aggregate by status, and show."""
+    """Read bronze.sample.orders, aggregate by status, and show."""
 
     def run(self, spark: SparkSession) -> None:
-        orders = spark.read.parquet(f"s3a://{self.env}/raw/sample/orders/orders.parquet")
+        orders = spark.table("bronze.sample.orders")
 
         summary = (
             orders.groupBy("status")

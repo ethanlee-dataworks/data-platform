@@ -10,10 +10,10 @@ Back to the [framework overview](../spark-app-framework.md) · lifecycle context
 
 ```
 spark.sql.shuffle.partitions 4
-spark.sql.catalog.local.uri ${ICEBERG_REST_URI}
+spark.sql.catalog.bronze.uri ${POLARIS_URI}
 ```
 
-This is deliberate: it means an app's `app.conf` can be handed to `spark-submit --properties-file` directly, with zero custom rendering step — see [Submit-time vs session-time](#submit-time-vs-session-time-config) below. Only `spark.*` conf keys live here; there is no app-level dataset/catalog schema anymore — apps call `spark.table(...)` / `spark.read`/`write` directly using each env's own catalog name (`local`, `homelab`, ...) or `s3a://{env}/...` paths, since the catalog name always matches `--env`.
+This is deliberate: it means an app's `app.conf` can be handed to `spark-submit --properties-file` directly, with zero custom rendering step — see [Submit-time vs session-time](#submit-time-vs-session-time-config) below. Only `spark.*` conf keys live here; there is no app-level dataset/catalog schema anymore — apps call `spark.table(...)` / `spark.read`/`write` directly. Catalog names are the layers (`bronze`, `silver`, `gold`) and are the same in every env, so `bronze.sample.orders` means the same table under `--env local` and `--env homelab`. Files outside the catalog are read through `self.landing_path(...)`, which joins the env's `spark.dataworks.landing` bucket.
 
 ## The merge pipeline
 

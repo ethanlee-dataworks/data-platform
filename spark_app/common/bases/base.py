@@ -8,6 +8,9 @@ from spark_app.common.config.merge import deep_merge, expand_env
 from spark_app.common.spark_session import build_spark_session
 
 
+LANDING_KEY = "spark.dataworks.landing"
+
+
 class SparkAppBase(ABC):
     def __init__(
         self,
@@ -41,6 +44,13 @@ class SparkAppBase(ABC):
     @property
     def logger(self) -> logging.Logger:
         return self._logger
+
+    def landing_path(self, relative: str) -> str:
+        """URI of a file in this env's landing bucket (the bucket comes from spark.dataworks.landing)."""
+        root = self._config.get(LANDING_KEY)
+        if not root:
+            raise KeyError(f"{LANDING_KEY} is not set in spark_app/config/{self._env}/spark.conf")
+        return f"{root.rstrip('/')}/{relative.lstrip('/')}"
 
     def load_overlay_config(self) -> dict:
         """Hook: config to merge on top of the global config (app wins). Default: none."""

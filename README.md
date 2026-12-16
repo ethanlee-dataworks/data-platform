@@ -13,7 +13,7 @@ Install these on the host before `mise run setup`. System Python is not required
 | [mise](https://mise.jdx.dev/) | Python version + task runner | `brew install mise` |
 | [uv](https://docs.astral.sh/uv/) | venv + package sync | `brew install uv` |
 | OpenJDK | PySpark (JVM) | `brew install openjdk` |
-| Docker | Local MinIO stack | [Docker Desktop](https://www.docker.com/products/docker-desktop/) |
+| Docker | Local stack (SeaweedFS, Polaris) | [Docker Desktop](https://www.docker.com/products/docker-desktop/) |
 
 Configure mise in `~/.zshrc`:
 
@@ -31,7 +31,7 @@ One-time project setup:
 cd data-platform
 mise trust                       # trust mise.toml
 mise run setup                   # Python 3.12 + .venv + packages
-cp .env.local.example .env.local # required — Spark + MinIO credentials
+cp .env.local.example .env.local # required — dev credentials for the local stack
 ```
 
 Each `--env` reads its own secrets file (gitignored): `.env.local`, `.env.homelab`, …  
@@ -46,7 +46,7 @@ Packages installed into `.venv` include:
 
 | Group   | Packages                                     |
 | ------- | -------------------------------------------- |
-| runtime | `pyspark` (4.1.2), `pyyaml`, `python-dotenv` |
+| runtime | `pyspark` (4.1.1), `pyyaml`, `python-dotenv` |
 | dev     | `pytest`, `ruff`, `jupyterlab`               |
 
 `mise run setup` does **not** install or start: OpenJDK, Docker, or Jupyter. Use `mise run jupyter` when you want a notebook server.
@@ -72,24 +72,28 @@ See `notebooks/sample.ipynb` for a full example.
 
 ## Local stack
 
-Sample parquet lives in `fixtures/` (committed). Docker Compose starts **MinIO**, **Postgres**, and **Iceberg REST Catalog**, and seeds the `local` bucket on first boot.
+Docker Compose (`docker/compose.yml`) runs the same storage, catalog and credential path as the homelab cluster:
 
-Requires `.env.local` from [Host setup](#host-setup).
+- **SeaweedFS**: S3 API and STS. Buckets `dataworks-local-landing`, `-warehouse`, `-logs`. The sample parquet from `fixtures/` is copied to `landing/sample/orders/`.
+- **Polaris** on **Postgres**: Iceberg REST catalogs `bronze`, `silver`, `gold`, and a `spark` principal that can write to all three.
+
+Spark holds no storage key for tables. It logs in to Polaris, and Polaris returns short-lived S3 keys scoped to the table path (credential vending through SeaweedFS STS). Only the landing and logs buckets, which sit outside the catalog, use a fixed SeaweedFS key.
 
 ```bash
 mise run infra:up
 ```
 
-| Service       | URL                   |
-| ------------- | --------------------- |
-| MinIO API     | http://localhost:9000 |
-| MinIO console | http://localhost:9001 |
-| Iceberg REST  | http://localhost:8181 |
+| Service           | URL                               |
+| ----------------- | --------------------------------- |
+| SeaweedFS S3, STS | http://localhost:8333             |
+| Polaris           | http://localhost:8181/api/catalog |
+
+Every key and password in the stack is a fixed development value, committed on purpose (`docker/compose.yml`, `.env.local.example`). The setup services are safe to run again; `infra:up` repeats them each time.
 
 Apply Iceberg DDL (once per fresh stack, or after DDL changes):
 
 ```bash
-mise run catalog:apply --env local --layer refined --domain sample --table orders
+mise run catalog:apply --env local --layer bronze --domain sample --table orders
 ```
 
 ## Run apps
@@ -100,20 +104,20 @@ Start the local stack before running apps (`mise run infra:up`).
 
 ### Sample apps
 
-**Ingest** — raw parquet → refined Iceberg table:
+**Ingest**: landing parquet → `bronze.sample.orders`:
 
 ```bash
-mise run catalog:apply --env local --layer refined --domain sample --table orders
+mise run catalog:apply --env local --layer bronze --domain sample --table orders
 mise run sample:ingest
 ```
 
-**Summary** — read parquet from MinIO, aggregate, print:
+**Summary**: read `bronze.sample.orders`, aggregate by status, print:
 
 ```bash
 mise run sample
 ```
 
-Reads `s3a://local/raw/sample/orders/orders.parquet`. Ingest writes to `local.refined.sample.orders`.
+Ingest reads `s3a://dataworks-local-landing/sample/orders/orders.parquet`. The landing bucket comes from `spark.dataworks.landing` in `spark_app/config/{env}/spark.conf`; apps call `self.landing_path("sample/orders/orders.parquet")`.
 
 ### Any app
 
@@ -155,11 +159,11 @@ Config merge, app layout, and startup logs: [docs/spark-app-framework.md](docs/s
 | Task | Description |
 | --- | --- |
 | `mise run setup` | Install Python 3.12, sync `.venv` |
-| `mise run infra:up` | Start MinIO + Postgres + Iceberg REST + seed fixtures |
+| `mise run infra:up` | Start SeaweedFS + Polaris + Postgres, create buckets, catalogs and the spark principal |
 | `mise run infra:down` | Stop local stack |
 | `mise run catalog:apply --env local --layer … --domain … --table …` | Apply Iceberg DDL |
 | `mise run catalog:drop --env local --layer … --domain … --table …` | Drop Iceberg table |
 | `mise run sample:ingest` | Run `sample.orders_ingest` (needs catalog:apply) |
-| `mise run sample` | Run `sample.orders_summary` |
+| `mise run sample` | Run `sample.orders_summary` (needs sample:ingest) |
 | `mise run spark-app -- ...` | Run any Spark app |
 | `mise run clean-cache` | Remove pytest/ruff/`__pycache__` caches |

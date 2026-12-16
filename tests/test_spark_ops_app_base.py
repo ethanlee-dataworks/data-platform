@@ -13,7 +13,7 @@ def test_execute_runs_lifecycle(stub_spark_ops_app_class, global_config):
         app_name="catalog.ddl",
         env="local",
         config=global_config,
-        extra_args={"layer": "refined"},
+        extra_args={"layer": "bronze"},
     )
     mock_spark = MagicMock()
 
