@@ -13,7 +13,7 @@ spark.sql.shuffle.partitions 4
 spark.sql.catalog.bronze.uri ${POLARIS_URI}
 ```
 
-This is deliberate: it means an app's `app.conf` can be handed to `spark-submit --properties-file` directly, with zero custom rendering step — see [Submit-time vs session-time](#submit-time-vs-session-time-config) below. Only `spark.*` conf keys live here; there is no app-level dataset/catalog schema anymore — apps call `spark.table(...)` / `spark.read`/`write` directly. Catalog names are the layers (`bronze`, `silver`, `gold`) and are the same in every env, so `bronze.sample.orders` means the same table under `--env local` and `--env homelab`. Files outside the catalog are read through `self.landing_path(...)`, which joins the env's `spark.dataworks.landing` bucket.
+This is deliberate: it means an app's `app.conf` can be handed to `spark-submit --properties-file` directly, with zero custom rendering step — see [Submit-time vs session-time](#submit-time-vs-session-time-config) below. Only `spark.*` conf keys live here; there is no app-level dataset/catalog schema anymore — apps call `spark.table(...)` / `spark.read`/`write` directly. Catalog names are the layers (`bronze`, `silver`, `gold`) and are the same in every env, so `bronze.sample.orders` means the same table under `--env local` and `--env homelab`. Which env an input is read from is chosen in code by role (`self.input()` for the running env, `self.input("prod")` for prod data) and resolved through `spark.dataworks.<role>` and `spark.dataworks.landing.<env>` in spark.conf; see `spark_app/common/inputs.py`.
 
 ## The merge pipeline
 

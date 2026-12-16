@@ -5,10 +5,8 @@ from pyspark.sql import SparkSession
 
 from spark_app.common.config.loader import ConfigLoader
 from spark_app.common.config.merge import deep_merge, expand_env
+from spark_app.common.inputs import Input
 from spark_app.common.spark_session import build_spark_session
-
-
-LANDING_KEY = "spark.dataworks.landing"
 
 
 class SparkAppBase(ABC):
@@ -45,12 +43,13 @@ class SparkAppBase(ABC):
     def logger(self) -> logging.Logger:
         return self._logger
 
-    def landing_path(self, relative: str) -> str:
-        """URI of a file in this env's landing bucket (the bucket comes from spark.dataworks.landing)."""
-        root = self._config.get(LANDING_KEY)
-        if not root:
-            raise KeyError(f"{LANDING_KEY} is not set in spark_app/config/{self._env}/spark.conf")
-        return f"{root.rstrip('/')}/{relative.lstrip('/')}"
+    def input(self, role: str | None = None) -> Input:
+        """Where to read an input from: the running env by default, or a role such as "prod".
+
+        `spark.table(self.input("prod").table("bronze.ads.clicks"))`,
+        `spark.read.parquet(self.input().landing("ads/conversions/..."))`.
+        """
+        return Input(self._config, self._env, role)
 
     def load_overlay_config(self) -> dict:
         """Hook: config to merge on top of the global config (app wins). Default: none."""

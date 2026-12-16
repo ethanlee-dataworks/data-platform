@@ -68,7 +68,7 @@ Now the template method above runs. The only per-app difference is which hooks f
 
 - `_build_spark()` → a `SparkSession` from the merged `spark.*` config
 - `_log_startup()` → prints env / app / ymd / hms / config
-- `run(spark)` → **your code** — reads/writes via `spark.table("bronze.sample.orders")` / `spark.read.parquet(self.landing_path("..."))` etc. directly, the only method `OrdersSummaryApp` actually defines
+- `run(spark)` → **your code** — reads/writes via `spark.table(self.input("prod").table("bronze.sample.orders"))` / `spark.read.parquet(self.input().landing("..."))` etc. directly, the only method `OrdersSummaryApp` actually defines
 
 ## Sequence diagram
 

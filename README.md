@@ -117,7 +117,19 @@ mise run sample:ingest
 mise run sample
 ```
 
-Ingest reads `s3a://dataworks-local-landing/sample/orders/orders.parquet`. The landing bucket comes from `spark.dataworks.landing` in `spark_app/config/{env}/spark.conf`; apps call `self.landing_path("sample/orders/orders.parquet")`.
+Ingest reads `s3a://dataworks-local-landing/sample/orders/orders.parquet`. Summary reads `bronze.sample.orders` from the env that plays the prod role.
+
+### Reading inputs from another env
+
+App code says which role each input comes from, never which env:
+
+```python
+clicks = spark.table(self.input("prod").table("bronze.ads.clicks"))  # prod data
+convs = spark.table(self.input().table("bronze.ads.conversions"))    # the env the app runs in
+files = spark.read.parquet(self.input().landing("ads/conversions/"))  # landing file
+```
+
+`spark_app/config/{env}/spark.conf` maps the role to an env (`spark.dataworks.prod`) and each env to its landing bucket (`spark.dataworks.landing.<env>`). Under `--env homelab` or `--env aws`, prod is the env itself, so the same code reads its own data. Under `--env local`, prod data comes through read-only `<env>_<layer>` catalogs (`homelab_bronze.ads.clicks`). Writes always go to the env the app runs in. Iceberg tables are read through the catalog only, never by path.
 
 ### Any app
 

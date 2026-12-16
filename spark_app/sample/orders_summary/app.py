@@ -5,10 +5,12 @@ from spark_app.common.bases.batch import SparkBatchAppBase
 
 
 class OrdersSummaryApp(SparkBatchAppBase):
-    """Read bronze.sample.orders, aggregate by status, and show."""
+    """Read bronze.sample.orders from prod, aggregate by status, and show."""
 
     def run(self, spark: SparkSession) -> None:
-        orders = spark.table("bronze.sample.orders")
+        source = self.input("prod")
+        orders = spark.table(source.table("bronze.sample.orders"))
+        self.logger.info("Reading bronze.sample.orders from %s", source.source)
 
         summary = (
             orders.groupBy("status")
