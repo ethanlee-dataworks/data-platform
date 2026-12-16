@@ -1,0 +1,57 @@
+{
+  "identities": [
+    {
+      "name": "admin",
+      "credentials": [{ "accessKey": "dev-admin", "secretKey": "dev-admin-secret" }],
+      "actions": ["Admin", "Read", "List", "Tagging", "Write"]
+    },
+    {
+      "name": "polaris",
+      "credentials": [{ "accessKey": "dev-polaris", "secretKey": "dev-polaris-secret" }],
+      "actions": []
+    },
+    {
+      "name": "spark-files",
+      "credentials": [{ "accessKey": "dev-spark-files", "secretKey": "dev-spark-files-secret" }],
+      "actions": [
+        "Read:dataworks-local-landing",
+        "List:dataworks-local-landing",
+        "Read:dataworks-local-logs",
+        "List:dataworks-local-logs",
+        "Write:dataworks-local-logs"
+      ]
+    }
+  ],
+  "sts": {
+    "tokenDuration": "1h",
+    "maxSessionLength": "12h",
+    "issuer": "seaweedfs-sts",
+    "signingKey": "ZGV2LW9ubHktc2Vhd2VlZGZzLXN0cy1zaWduaW5nLWtleQ=="
+  },
+  "roles": [
+    {
+      "roleName": "polaris-vended",
+      "roleArn": "arn:aws:iam::000000000000:role/polaris-vended",
+      "trustPolicy": {
+        "Version": "2012-10-17",
+        "Statement": [{ "Effect": "Allow", "Principal": "*", "Action": "sts:AssumeRole" }]
+      },
+      "attachedPolicies": ["warehouse-access"]
+    }
+  ],
+  "policies": [
+    {
+      "name": "warehouse-access",
+      "document": {
+        "Version": "2012-10-17",
+        "Statement": [
+          {
+            "Effect": "Allow",
+            "Action": "s3:*",
+            "Resource": ["arn:aws:s3:::dataworks-local-warehouse", "arn:aws:s3:::dataworks-local-warehouse/*"]
+          }
+        ]
+      }
+    }
+  ]
+}

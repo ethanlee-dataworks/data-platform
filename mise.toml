@@ -50,15 +50,15 @@ fi
 description = "Run pytest"
 run = "uv run pytest"
 
-# ── Local infra (MinIO + Iceberg REST via docker compose) ──────────
+# ── Local infra (SeaweedFS + Polaris + Postgres via docker compose) ──
 
 [tasks."infra:up"]
-description = "Start local MinIO stack (docker compose)"
-run = "docker compose -f docker/compose.yml --env-file .env.local up -d"
+description = "Start the local stack (SeaweedFS, Polaris, Postgres) and wait until buckets, catalogs and the spark principal exist"
+run = "docker compose -f docker/compose.yml up -d --build --wait"
 
 [tasks."infra:down"]
-description = "Stop local MinIO stack"
-run = "docker compose -f docker/compose.yml --env-file .env.local down"
+description = "Stop the local stack (data stays in docker volumes; add -v to docker compose down to wipe it)"
+run = "docker compose -f docker/compose.yml down"
 
 # ── Catalog (Iceberg DDL, requires infra:up) ────────────────────────
 
@@ -96,7 +96,7 @@ uv run python -m spark_app.submit \
 '''
 
 [tasks.sample]
-description = "Run sample.orders_summary via spark_app/submit.py. --env local (default, requires infra:up): direct execution. --env homelab: spark-submit --deploy-mode cluster (no operator/CRD)."
+description = "Run sample.orders_summary via spark_app/submit.py. --env local (default, requires sample:ingest first): direct execution. --env homelab: spark-submit --deploy-mode cluster (no operator/CRD)."
 usage = '''
 flag "-e --env <env>" help="local | homelab (default: local)"
 '''

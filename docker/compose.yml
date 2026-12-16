@@ -1,90 +1,136 @@
+# Local stack: SeaweedFS (S3 API + STS), Polaris (Iceberg REST catalog) on PostgreSQL.
+# The same storage, catalog and credential path as homelab, small enough for a laptop.
+# Spark runs on the host and reaches SeaweedFS at localhost:8333, Polaris at localhost:8181.
+#
+# Every key and password here is a fixed development value, committed on purpose: the
+# stack only listens on localhost and holds sample data.
 name: data-platform-local
 
-services:
-  minio:
-    image: minio/minio:latest
-    command: server /data --console-address ":9001"
-    ports:
-      - "9000:9000"
-      - "9001:9001"
-    environment:
-      MINIO_ROOT_USER: ${MINIO_ROOT_USER}
-      MINIO_ROOT_PASSWORD: ${MINIO_ROOT_PASSWORD}
-    volumes:
-      - minio_data:/data
-    healthcheck:
-      test: ["CMD", "curl", "-f", "http://localhost:9000/minio/health/live"]
-      interval: 5s
-      timeout: 5s
-      retries: 5
-      start_period: 5s
+x-polaris-db: &polaris-db
+  POLARIS_PERSISTENCE_TYPE: relational-jdbc
+  POLARIS_PERSISTENCE_RELATIONAL_JDBC_DATABASE_TYPE: postgresql
+  QUARKUS_DATASOURCE_JDBC_URL: jdbc:postgresql://postgres:5432/polaris
+  QUARKUS_DATASOURCE_USERNAME: polaris
+  QUARKUS_DATASOURCE_PASSWORD: polaris
+  # Polaris defaults to schema POLARIS_SCHEMA but never creates it. The database is
+  # Polaris's alone, so the tables go in public.
+  QUARKUS_DATASOURCE_JDBC_ADDITIONAL_JDBC_PROPERTIES_CURRENTSCHEMA: public
 
-  minio-init:
-    image: minio/mc:latest
+services:
+  seaweedfs:
+    image: chrislusf/seaweedfs:4.58
+    command:
+      - mini
+      - -dir=/data
+      - -ip=seaweedfs
+      - -ip.bind=0.0.0.0
+      - -s3.config=/etc/seaweedfs/iam.json
+      - -s3.iam.config=/etc/seaweedfs/iam.json
+      - -s3.iam.readOnly=false
+      - -webdav=false
+      - -s3.port.iceberg=0
+      - -s3.port.lance=0
+    ports:
+      - "8333:8333" # S3 API and STS
+    volumes:
+      - seaweedfs_data:/data
+      - ./seaweedfs/iam.json:/etc/seaweedfs/iam.json:ro
+    healthcheck:
+      test: ["CMD", "wget", "-qO-", "http://localhost:8333/status"]
+      interval: 3s
+      timeout: 3s
+      retries: 20
+
+  # Buckets and the sample input file, with SeaweedFS's own CLI. Safe to run again.
+  seaweedfs-setup:
+    image: chrislusf/seaweedfs:4.58
     depends_on:
-      minio:
+      seaweedfs:
         condition: service_healthy
     volumes:
       - ../fixtures:/fixtures:ro
-    entrypoint: >
-      /bin/sh -c "
-      mc alias set local http://minio:9000 $${MINIO_ROOT_USER} $${MINIO_ROOT_PASSWORD} &&
-      mc mb --ignore-existing local/local &&
-      mc cp /fixtures/orders.parquet local/local/raw/sample/orders/orders.parquet
-      "
-    environment:
-      MINIO_ROOT_USER: ${MINIO_ROOT_USER}
-      MINIO_ROOT_PASSWORD: ${MINIO_ROOT_PASSWORD}
+    entrypoint:
+      - /bin/sh
+      - -c
+      - |
+        set -eu
+        for b in dataworks-local-landing dataworks-local-warehouse dataworks-local-logs; do
+          echo "s3.bucket.create -name $$b" | weed shell -master=seaweedfs:9333 2>&1 | grep -v "already exists" || true
+        done
+        weed filer.copy /fixtures/orders.parquet \
+          http://seaweedfs:8888/buckets/dataworks-local-landing/sample/orders/
 
   postgres:
     image: postgres:16-alpine
-    ports:
-      - "5432:5432"
     environment:
-      POSTGRES_USER: ${POSTGRES_USER:-iceberg}
-      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-iceberg}
-      POSTGRES_DB: ${POSTGRES_DB:-iceberg}
+      POSTGRES_USER: polaris
+      POSTGRES_PASSWORD: polaris
+      POSTGRES_DB: polaris
     volumes:
-      - postgres_data:/var/lib/postgresql/data
+      - polaris_db:/var/lib/postgresql/data
     healthcheck:
-      test: ["CMD-SHELL", "pg_isready -U $${POSTGRES_USER} -d $${POSTGRES_DB}"]
-      interval: 5s
-      timeout: 5s
-      retries: 5
-      start_period: 5s
+      test: ["CMD-SHELL", "pg_isready -U polaris -d polaris"]
+      interval: 3s
+      timeout: 3s
+      retries: 20
 
-  iceberg-rest:
-    build:
-      context: ./iceberg-rest
-    ports:
-      - "8181:8181"
-    environment:
-      CATALOG_CATALOG__IMPL: org.apache.iceberg.jdbc.JdbcCatalog
-      CATALOG_URI: jdbc:postgresql://postgres:5432/${POSTGRES_DB:-iceberg}
-      CATALOG_JDBC_USER: ${POSTGRES_USER:-iceberg}
-      CATALOG_JDBC_PASSWORD: ${POSTGRES_PASSWORD:-iceberg}
-      CATALOG_WAREHOUSE: s3://local/
-      CATALOG_IO__IMPL: org.apache.iceberg.aws.s3.S3FileIO
-      CATALOG_S3_ENDPOINT: http://minio:9000
-      CATALOG_S3_PATH__STYLE__ACCESS: "true"
-      CATALOG_S3_ACCESS__KEY__ID: ${MINIO_ROOT_USER}
-      CATALOG_S3_SECRET__ACCESS__KEY: ${MINIO_ROOT_PASSWORD}
-      AWS_ACCESS_KEY_ID: ${MINIO_ROOT_USER}
-      AWS_SECRET_ACCESS_KEY: ${MINIO_ROOT_PASSWORD}
-      AWS_REGION: us-east-1
-    command:
-      [
-        "java",
-        "-cp",
-        "/usr/lib/iceberg-rest/*:/usr/lib/iceberg-rest/postgresql.jar",
-        "org.apache.iceberg.rest.RESTCatalogServer",
-      ]
+  # Creates Polaris's tables and the root principal on first start. Later runs find the
+  # realm already there and leave it alone.
+  polaris-bootstrap:
+    image: apache/polaris-admin-tool:1.9.1
     depends_on:
       postgres:
         condition: service_healthy
-      minio:
+    environment:
+      <<: *polaris-db
+    command: ["bootstrap", "--realm=POLARIS", "--credential=POLARIS,root,dev-root-secret"]
+
+  polaris:
+    image: apache/polaris:1.9.1
+    depends_on:
+      polaris-bootstrap:
+        condition: service_completed_successfully
+      seaweedfs:
         condition: service_healthy
+    ports:
+      - "8181:8181" # Iceberg REST and management API
+    environment:
+      <<: *polaris-db
+      POLARIS_REALM_CONTEXT_REALMS: POLARIS
+      QUARKUS_OTEL_SDK_DISABLED: "true"
+      polaris.readiness.ignore-severe-issues: "true"
+      # The only storage key Polaris holds: it may assume the vending role and nothing else.
+      AWS_ACCESS_KEY_ID: dev-polaris
+      AWS_SECRET_ACCESS_KEY: dev-polaris-secret
+      AWS_REGION: us-east-1
+    healthcheck:
+      test: ["CMD", "curl", "-fs", "http://localhost:8182/q/health"]
+      interval: 3s
+      timeout: 5s
+      retries: 30
+
+  # Catalogs bronze/silver/gold, the spark principal and its grants (see polaris/setup.yaml).
+  polaris-setup:
+    build: ./polaris
+    depends_on:
+      polaris:
+        condition: service_healthy
+      seaweedfs-setup:
+        condition: service_completed_successfully
+    environment:
+      POLARIS_URL: http://polaris:8181
+      POLARIS_REALM: POLARIS
+      POLARIS_ROOT_CLIENT_ID: root
+      POLARIS_ROOT_CLIENT_SECRET: dev-root-secret
+      SPARK_CLIENT_ID: dev-spark
+      SPARK_CLIENT_SECRET: dev-spark-secret
+      WAREHOUSE_BUCKET: dataworks-local-warehouse
+      STORAGE_ROLE_ARN: arn:aws:iam::000000000000:role/polaris-vended
+      STORAGE_REGION: us-east-1
+      # Clients (Spark on the host) use localhost; Polaris itself calls STS inside the network.
+      S3_ENDPOINT: http://localhost:8333
+      S3_ENDPOINT_INTERNAL: http://seaweedfs:8333
 
 volumes:
-  minio_data:
-  postgres_data:
+  seaweedfs_data:
+  polaris_db:
