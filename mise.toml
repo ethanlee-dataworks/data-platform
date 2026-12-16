@@ -65,16 +65,16 @@ run = "docker compose -f docker/compose.yml down"
 [tasks."catalog:apply"]
 description = "Apply Iceberg DDL from catalog/ddl/"
 raw_args = true
-run = 'eval "$(sh scripts/homelab-env.sh)"; uv run python -m spark_app.entrypoint --app_name catalog.ddl'
+run = 'uv run python -m spark_app.submit --app_name catalog.ddl'
 
 [tasks."catalog:drop"]
 description = "Drop Iceberg table (catalog/ddl target)"
 raw_args = true
-run = 'eval "$(sh scripts/homelab-env.sh)"; uv run python -m spark_app.entrypoint --app_name catalog.ddl --drop true'
+run = 'uv run python -m spark_app.submit --app_name catalog.ddl --drop true'
 
 # ── Spark apps ───────────────────────────────────────────────────────
-# Every Spark task first exports the homelab Secrets (scripts/homelab-env.sh): the
-# spark principal for --env homelab DDL, the reader for local's homelab_* catalogs.
+# Spark tasks first export the read-only homelab Secret (scripts/homelab-env.sh) for
+# local runs that read homelab. --env homelab runs get theirs inside the cluster.
 
 [tasks.spark-app]
 description = "Run a Spark app via spark_app/submit.py (local direct-exec or homelab spark-submit dispatch)"

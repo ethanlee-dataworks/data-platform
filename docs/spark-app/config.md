@@ -60,7 +60,7 @@ def _load_config(self) -> dict:
     return deep_merge(global_config, overlay)
 ```
 
-`load_overlay_config()` is the "hole" (see [lifecycle.md](lifecycle.md#the-one-idea-a-template-method-with-holes)): `SparkBatchAppBase` reads the app's required `app.conf`; `SparkOpsAppBase` reads it only if present (`catalog.ddl` uses one to stay a local driver under `--env homelab`).
+`load_overlay_config()` is the "hole" (see [lifecycle.md](lifecycle.md#the-one-idea-a-template-method-with-holes)): `SparkBatchAppBase` reads the app's required `app.conf`; `SparkOpsAppBase` reads it only if present.
 
 ## Building the SparkSession
 
@@ -103,7 +103,7 @@ spark.kubernetes.driver.secretKeyRef.POLARIS_CREDENTIAL spark-env:POLARIS_CREDEN
 
 kubelet turns `<secret>:<key>` into an env var when the driver container starts, so the value never appears in git, in the spark-submit command, or in a conf file. platform-infra's `secrets:sync` creates `compute/spark-env` (the Polaris spark principal and the landing/logs S3 key) and `compute/spark-reader` (the read-only principal).
 
-Laptop runs read the same Secrets: every Spark mise task first evaluates `scripts/homelab-env.sh`, which exports them when the cluster is reachable. That covers `catalog:apply --env homelab` and local's read-only `homelab_*` catalogs (`${HOMELAB_READER_CREDENTIAL:-}`, which only fail when a job actually reads them).
+Laptops get only `compute/spark-reader`: Spark mise tasks first evaluate `scripts/homelab-env.sh`, which exports it when the cluster is reachable. Local runs use it for the read-only `homelab_*` catalogs and homelab landing (`${HOMELAB_READER_CREDENTIAL:-}`, `${HOMELAB_LANDING_ACCESS_KEY:-}`; unset, they fail only when a job reads them). Nothing that writes to homelab runs on a laptop: `catalog:apply --env homelab` goes through `submit.py` like any other homelab app.
 
 ## What lives where
 
