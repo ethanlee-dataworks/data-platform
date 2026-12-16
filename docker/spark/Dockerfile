@@ -2,8 +2,8 @@
 # --env local never uses this image. CI rebuilds on every push touching spark_app/**,
 # pyproject.toml, uv.lock, or this file.
 #
-# Base tag must match pyspark's version in pyproject.toml (pyspark==4.1.2).
-FROM apache/spark:4.1.2-python3
+# Base tag must match pyspark's version in pyproject.toml (pyspark==4.1.1).
+FROM apache/spark:4.1.1-python3
 
 USER root
 
