@@ -1,6 +1,4 @@
-# Polaris catalogs, principals and grants for one environment, applied by the official CLI
-# (`polaris setup apply`, skips what already exists). ${VAR}s are filled from the setup
-# container's environment.
+# Applied by `polaris setup apply`. ${VAR}s come from the container env.
 principal_roles:
   - spark
 

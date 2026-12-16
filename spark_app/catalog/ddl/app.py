@@ -14,8 +14,7 @@ from spark_app.common.config.loader import ConfigLoader
 logger = logging.getLogger(__name__)
 
 DDL_ROOT = ConfigLoader.REPO_ROOT / "catalog" / "ddl"
-# Each layer is its own Iceberg catalog (bronze/silver/gold) and the domain is the namespace,
-# so catalog/ddl/bronze/sample/orders.sql defines bronze.sample.orders in every env.
+# Layer = catalog, domain = namespace.
 LAYERS = ("bronze", "silver", "gold")
 
 
@@ -85,7 +84,6 @@ class CatalogDdlApp(SparkOpsAppBase):
 
     --layer/--domain/--table/--drop are passed through AppFactory's extra_args
     (e.g. `--app_name catalog.ddl --env local --layer bronze --domain sample --table orders`).
-    --env only picks which Polaris to talk to; table names are the same in every env.
     """
 
     def run(self, spark: SparkSession) -> None:

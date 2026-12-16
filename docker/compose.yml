@@ -1,9 +1,5 @@
-# Local stack: SeaweedFS (S3 API + STS), Polaris (Iceberg REST catalog) on PostgreSQL.
-# The same storage, catalog and credential path as homelab, small enough for a laptop.
-# Spark runs on the host and reaches SeaweedFS at localhost:8333, Polaris at localhost:8181.
-#
-# Every key and password here is a fixed development value, committed on purpose: the
-# stack only listens on localhost and holds sample data.
+# Local stack: SeaweedFS (S3 + STS), Polaris on Postgres.
+# All keys and passwords are dev-only values, committed on purpose.
 name: data-platform-local
 
 x-polaris-db: &polaris-db
@@ -12,8 +8,7 @@ x-polaris-db: &polaris-db
   QUARKUS_DATASOURCE_JDBC_URL: jdbc:postgresql://postgres:5432/polaris
   QUARKUS_DATASOURCE_USERNAME: polaris
   QUARKUS_DATASOURCE_PASSWORD: polaris
-  # Polaris defaults to schema POLARIS_SCHEMA but never creates it. The database is
-  # Polaris's alone, so the tables go in public.
+  # Default schema POLARIS_SCHEMA is never created.
   QUARKUS_DATASOURCE_JDBC_ADDITIONAL_JDBC_PROPERTIES_CURRENTSCHEMA: public
 
 services:
@@ -41,7 +36,7 @@ services:
       timeout: 3s
       retries: 20
 
-  # Buckets and the sample input file, with SeaweedFS's own CLI. Safe to run again.
+  # Buckets and sample input. Idempotent.
   seaweedfs-setup:
     image: chrislusf/seaweedfs:4.58
     depends_on:
@@ -74,8 +69,7 @@ services:
       timeout: 3s
       retries: 20
 
-  # Creates Polaris's tables and the root principal on first start. Later runs find the
-  # realm already there and leave it alone.
+  # Tables and root principal. Skips an existing realm.
   polaris-bootstrap:
     image: apache/polaris-admin-tool:1.9.1
     depends_on:
@@ -99,7 +93,7 @@ services:
       POLARIS_REALM_CONTEXT_REALMS: POLARIS
       QUARKUS_OTEL_SDK_DISABLED: "true"
       polaris.readiness.ignore-severe-issues: "true"
-      # The only storage key Polaris holds: it may assume the vending role and nothing else.
+      # Can only assume the vending role.
       AWS_ACCESS_KEY_ID: dev-polaris
       AWS_SECRET_ACCESS_KEY: dev-polaris-secret
       AWS_REGION: us-east-1
@@ -109,7 +103,7 @@ services:
       timeout: 5s
       retries: 30
 
-  # Catalogs bronze/silver/gold, the spark principal and its grants (see polaris/setup.yaml).
+  # Catalogs, spark principal and grants (polaris/setup.yaml).
   polaris-setup:
     build: ./polaris
     depends_on:
@@ -127,7 +121,7 @@ services:
       WAREHOUSE_BUCKET: dataworks-local-warehouse
       STORAGE_ROLE_ARN: arn:aws:iam::000000000000:role/polaris-vended
       STORAGE_REGION: us-east-1
-      # Clients (Spark on the host) use localhost; Polaris itself calls STS inside the network.
+      # Host clients use localhost; Polaris calls STS in-network.
       S3_ENDPOINT: http://localhost:8333
       S3_ENDPOINT_INTERNAL: http://seaweedfs:8333
 

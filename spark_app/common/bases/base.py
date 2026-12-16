@@ -44,11 +44,7 @@ class SparkAppBase(ABC):
         return self._logger
 
     def input(self, role: str | None = None) -> Input:
-        """Where to read an input from: the running env by default, or a role such as "prod".
-
-        `spark.table(self.input("prod").table("bronze.ads.clicks"))`,
-        `spark.read.parquet(self.input().landing("ads/conversions/..."))`.
-        """
+        """Input source: the running env by default, or a role such as "prod"."""
         return Input(self._config, self._env, role)
 
     def load_overlay_config(self) -> dict:
