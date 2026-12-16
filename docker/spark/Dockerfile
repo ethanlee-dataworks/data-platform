@@ -48,11 +48,6 @@ RUN uv sync --frozen --no-dev --no-install-package pyspark && rm -rf "$UV_CACHE_
 COPY --chown=spark:spark spark_app/ spark_app/
 COPY --chown=spark:spark catalog/ catalog/
 
-# ConfigLoader requires .env.{env} to exist on disk; real values arrive separately via
-# spark.kubernetes.driver.secretKeyRef.* (see each app's app.conf). load_dotenv() never
-# overrides an already-set var, so an empty placeholder is enough.
-RUN touch .env.homelab
-
 # entrypoint.py runs as a bare script path, so only its own dir lands on sys.path by
 # default — add the repo root for `import spark_app...`, plus the base image's own
 # pyspark/py4j zips (see the --no-install-package pyspark note above).

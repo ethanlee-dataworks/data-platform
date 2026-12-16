@@ -1,5 +1,6 @@
 import subprocess
 import sys
+from pathlib import Path
 
 import pytest
 
@@ -46,43 +47,65 @@ def test_local_command_without_ymd_hms_forwards_nothing_extra(recorded_commands)
     assert cmd == [sys.executable, "-m", "spark_app.entrypoint", "--app_name", APP_NAME, "--env", "local"]
 
 
-def test_homelab_command_shape(recorded_commands, monkeypatch, tmp_path):
+@pytest.fixture
+def homelab_root(monkeypatch, tmp_path):
+    config_dir = tmp_path / "config" / "homelab"
+    config_dir.mkdir(parents=True)
+    (config_dir / "submit.conf").write_text("spark.master k8s://https://example\nspark.driver.memory 1g\n")
     monkeypatch.setattr(submit.ConfigLoader, "SPARK_APP_ROOT", tmp_path)
+    monkeypatch.setattr(submit.ConfigLoader, "GLOBAL_CONFIG_ROOT", tmp_path / "config")
+    return tmp_path
 
-    submit.main(
-        [
-            "--app_name",
-            APP_NAME,
-            "--env",
-            "homelab",
-            "--ymd",
-            "2026-01-01",
-            "--hms",
-            "010101",
-        ]
-    )
 
-    cmd = recorded_commands[0]
+@pytest.fixture
+def captured_properties(monkeypatch):
+    """Records each spark-submit call with the properties file's content at that moment."""
+    calls = []
+
+    def fake_run(cmd, check):
+        path = cmd[cmd.index("--properties-file") + 1]
+        calls.append((cmd, submit.load_properties(Path(path))))
+        return subprocess.CompletedProcess(cmd, 0)
+
+    monkeypatch.setattr(submit.subprocess, "run", fake_run)
+    return calls
+
+
+def test_homelab_command_shape(homelab_root, captured_properties):
+    submit.main(["--app_name", APP_NAME, "--env", "homelab", "--ymd", "2026-01-01", "--hms", "010101"])
+
+    cmd, properties = captured_properties[0]
     assert cmd[0] == submit.SPARK_SUBMIT
-    assert "--master" in cmd and submit.HOMELAB_MASTER in cmd
-    assert "--properties-file" not in cmd
-    assert submit.HOMELAB_ENTRYPOINT_PATH in cmd
-    assert "--env" in cmd and "homelab" in cmd
-    assert "--ymd" in cmd and "2026-01-01" in cmd
+    assert cmd[cmd.index(submit.HOMELAB_ENTRYPOINT_PATH) + 1 :] == [
+        "--app_name",
+        APP_NAME,
+        "--env",
+        "homelab",
+        "--ymd",
+        "2026-01-01",
+        "--hms",
+        "010101",
+    ]
+    assert properties == {"spark.master": "k8s://https://example", "spark.driver.memory": "1g"}
 
 
-def test_homelab_command_includes_properties_file_when_app_conf_exists(recorded_commands, monkeypatch, tmp_path):
-    app_dir = tmp_path.joinpath(*APP_NAME.split("."))
+def test_homelab_app_conf_overrides_submit_conf(homelab_root, captured_properties):
+    app_dir = homelab_root.joinpath(*APP_NAME.split("."))
     app_dir.mkdir(parents=True)
     (app_dir / "app.conf").write_text("spark.driver.memory 512m\n")
-    monkeypatch.setattr(submit.ConfigLoader, "SPARK_APP_ROOT", tmp_path)
 
     submit.main(["--app_name", APP_NAME, "--env", "homelab"])
 
-    cmd = recorded_commands[0]
-    assert "--properties-file" in cmd
-    assert str(app_dir / "app.conf") in cmd
-    assert not any(c.startswith("spark.driver.memory=") for c in cmd)
+    _, properties = captured_properties[0]
+    assert properties["spark.driver.memory"] == "512m"
+    assert properties["spark.master"] == "k8s://https://example"
+
+
+def test_homelab_properties_file_is_removed(homelab_root, captured_properties):
+    submit.main(["--app_name", APP_NAME, "--env", "homelab"])
+
+    cmd, _ = captured_properties[0]
+    assert not Path(cmd[cmd.index("--properties-file") + 1]).exists()
 
 
 def test_env_aws_raises_not_implemented():

@@ -1,26 +1,22 @@
-"""Dispatcher: decide --env local vs --env homelab once, then delegate to a subprocess.
-The single entry point mise tasks (and a future Airflow KubernetesPodOperator DAG task)
-should invoke identically. entrypoint.py stays context-agnostic; this file makes the
-"which command do I run" decision a single in-process entrypoint structurally cannot.
+"""Run an app: in-process for --env local, spark-submit --deploy-mode cluster for --env homelab.
 
-Deliberately blind to app classes / --ymd/--hms semantics — that's AppFactory's job
-(spark_app/common/app_factory.py), which requires --ymd/--hms for SparkBatchAppBase
-apps. This file just forwards whatever it's handed, unchanged.
+Same entry point for mise tasks and future callers such as an Airflow task. Args are
+forwarded unchanged; AppFactory checks them (e.g. --ymd/--hms for batch apps).
 """
 
 import argparse
+import os
 import subprocess
 import sys
+import tempfile
 from pathlib import Path
 
 from spark_app.common.config.loader import ConfigLoader, add_app_env_args
+from spark_app.common.config.merge import deep_merge, load_properties
 
 ENTRYPOINT_MODULE = "spark_app.entrypoint"
 HOMELAB_ENTRYPOINT_PATH = "local:///opt/app/spark_app/entrypoint.py"
-HOMELAB_MASTER = "k8s://https://k8s.revelly.io"
-HOMELAB_IMAGE = "ghcr.io/ethanlee-dataworks/data-platform/spark:main-latest"
-HOMELAB_NAMESPACE = "compute"
-HOMELAB_SERVICE_ACCOUNT = "spark-operator-spark"
+SUBMIT_CONFIG_FILE = "submit.conf"
 
 # Resolve venv-relative executables from sys.executable rather than trusting inherited
 # PATH, so this behaves the same under `uv run`, a manually-activated venv, or a future
@@ -38,32 +34,37 @@ def _local_command(app_name: str, env: str, forwarded: list[str]) -> list[str]:
     return [sys.executable, "-m", ENTRYPOINT_MODULE, "--app_name", app_name, "--env", env, *forwarded]
 
 
-def _homelab_command(app_name: str, forwarded: list[str]) -> list[str]:
-    cmd = [
-        SPARK_SUBMIT,
-        "--master",
-        HOMELAB_MASTER,
-        "--deploy-mode",
-        "cluster",
-        "--conf",
-        f"spark.kubernetes.container.image={HOMELAB_IMAGE}",
-        "--conf",
-        "spark.kubernetes.container.image.pullPolicy=Always",
-        "--conf",
-        f"spark.kubernetes.namespace={HOMELAB_NAMESPACE}",
-        "--conf",
-        f"spark.kubernetes.authenticate.driver.serviceAccountName={HOMELAB_SERVICE_ACCOUNT}",
-    ]
-
-    # Driver pod resources (spark.driver.memory, spark.kubernetes.driver.request/limit.cores)
-    # and secretKeyRef entries come from the app's own app.conf, not CLI flags — see each
-    # app's app.conf to tune them.
+def submit_properties(app_name: str, env: str) -> dict[str, str]:
+    """The env's submit.conf (master, image, Secret refs) under the app's app.conf (driver pod size)."""
+    properties = load_properties(ConfigLoader.GLOBAL_CONFIG_ROOT / env / SUBMIT_CONFIG_FILE)
     app_conf_path = ConfigLoader.app_dir(app_name) / ConfigLoader.CONFIG_FILE
     if app_conf_path.is_file():
-        cmd += ["--properties-file", str(app_conf_path)]
+        properties = deep_merge(properties, load_properties(app_conf_path))
+    return properties
 
-    cmd += [HOMELAB_ENTRYPOINT_PATH, "--app_name", app_name, "--env", "homelab", *forwarded]
-    return cmd
+
+def _homelab_command(app_name: str, properties_file: str, forwarded: list[str]) -> list[str]:
+    return [
+        SPARK_SUBMIT,
+        "--properties-file",
+        properties_file,
+        HOMELAB_ENTRYPOINT_PATH,
+        "--app_name",
+        app_name,
+        "--env",
+        "homelab",
+        *forwarded,
+    ]
+
+
+def _run_homelab(app_name: str, forwarded: list[str]) -> None:
+    fd, path = tempfile.mkstemp(prefix="spark-submit-", suffix=".conf")
+    try:
+        with os.fdopen(fd, "w") as f:
+            f.writelines(f"{key} {value}\n" for key, value in submit_properties(app_name, "homelab").items())
+        subprocess.run(_homelab_command(app_name, path, forwarded), check=True)
+    finally:
+        os.unlink(path)
 
 
 def main(argv: list[str] | None = None) -> None:
@@ -73,11 +74,9 @@ def main(argv: list[str] | None = None) -> None:
         raise NotImplementedError("--env aws is not implemented yet")
 
     if known.env == "local":
-        cmd = _local_command(known.app_name, known.env, forwarded)
+        subprocess.run(_local_command(known.app_name, known.env, forwarded), check=True)
     else:
-        cmd = _homelab_command(known.app_name, forwarded)
-
-    subprocess.run(cmd, check=True)
+        _run_homelab(known.app_name, forwarded)
 
 
 if __name__ == "__main__":

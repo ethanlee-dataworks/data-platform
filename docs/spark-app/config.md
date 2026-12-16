@@ -35,7 +35,7 @@ flowchart LR
     M --> C[["merged config dict"]]
 ```
 
-`--env` selects both the dotenv file and the config directory. `${VAR}` placeholders are substituted from `os.environ` (plus `.env.{env}` if it exists); a missing variable raises `ValueError` rather than silently blanking. Local's spark.conf uses none.
+`--env` selects both the dotenv file and the config directory. `${VAR}` placeholders are substituted from `os.environ` (plus `.env.{env}` if it exists); a missing variable raises `ValueError` rather than silently blanking. `${VAR:-default}` falls back to the default instead. No env ships a `.env` file: homelab's values come from k8s Secrets (see [Secrets](#secrets-secretkeyref-never-literal-values)).
 
 ## Two entry points: `load_global` vs `load`
 
@@ -44,7 +44,7 @@ flowchart LR
 | Method | Reads | Used by |
 | --- | --- | --- |
 | `load_global(env)` | `.env.{env}` + `spark.conf`, `${VAR}`-expanded | Ops apps (no overlay), **notebooks**, and internally by `load()` |
-| `load(app_name, env)` | `load_global(env)` **+** the app's `app.conf` | `SparkBatchAppBase` apps (via the `load_overlay_config()` hook) |
+| `load(app_name, env)` | `load_global(env)` **+** the app's `app.conf` | Tests and tools that want the merged dict without an app object |
 
 `load_global()` is self-contained and expands `${VAR}` itself, so it is safe to call directly.
 
@@ -56,11 +56,11 @@ Apps do not call `ConfigLoader` directly. `SparkAppBase.__init__` does it throug
 # common/bases/base.py
 def _load_config(self) -> dict:
     global_config = ConfigLoader.load_global(self._env)   # already expanded
-    overlay = expand_env(self.load_overlay_config())      # {} for Ops, app.conf for Batch
+    overlay = expand_env(self.load_overlay_config())      # the app's app.conf, if any
     return deep_merge(global_config, overlay)
 ```
 
-`load_overlay_config()` is the "hole" (see [lifecycle.md](lifecycle.md#the-one-idea-a-template-method-with-holes)): `SparkBatchAppBase` fills it by reading the app's required `app.conf`; `SparkOpsAppBase` leaves it as `{}`.
+`load_overlay_config()` is the "hole" (see [lifecycle.md](lifecycle.md#the-one-idea-a-template-method-with-holes)): `SparkBatchAppBase` reads the app's required `app.conf`; `SparkOpsAppBase` reads it only if present (`catalog.ddl` uses one to stay a local driver under `--env homelab`).
 
 ## Building the SparkSession
 
@@ -86,29 +86,31 @@ For `--env homelab`, some settings have to exist **before** the driver pod does,
 
 |  | Needed at `spark-submit` time | Needed at SparkSession-creation time |
 | --- | --- | --- |
-| **Same for every app** | image, namespace, service account — constructed as literal `--conf` flags by `spark_app/submit.py` itself, never in a conf file | `spark_app/config/{env}/spark.conf`: catalog/S3 (secrets via `${VAR}`), executor sizing |
-| **Varies per app / tuned often** | each app's own `app.conf`: driver's own pod resources (`spark.driver.memory`, `spark.kubernetes.driver.request/limit.cores`) + `spark.kubernetes.driver.secretKeyRef.*` (secret **references**, not values — see below) | app's `app.conf`, merged over `spark.conf` same as any other override |
+| **Same for every app** | `spark_app/config/{env}/submit.conf`: master, image, namespace, service account, Secret references | `spark_app/config/{env}/spark.conf`: catalogs, S3, event logs, executor sizing |
+| **Varies per app** | the app's `app.conf`: the driver pod's own resources (`spark.driver.memory`, `spark.kubernetes.driver.request/limit.cores`) | the app's `app.conf`, merged over `spark.conf` like any other override |
 
-Why driver resources live in `app.conf` and get passed straight to `spark-submit --properties-file`: they decide the driver pod's own `resources.requests`/`limits`, which are fixed at pod-creation time — by the time `entrypoint.py`'s `.config()` calls run, the pod already exists and re-setting them has no effect. Executor sizing doesn't have this problem (executors are requested by the already-running driver), so it stays in `spark.conf` where `ConfigLoader` picks it up normally.
+`spark_app/submit.py` merges `submit.conf` with the app's `app.conf` (app wins) into one temporary file and passes it as `spark-submit --properties-file`. Driver resources belong there because they fix the driver pod's `requests`/`limits` at creation time; by the time `entrypoint.py` builds the session the pod already exists. Executors are requested by the running driver, so their sizing stays in `spark.conf`.
 
-`app.conf` values are safe to also merge into `--env local` sessions — none of the k8s-only keys mean anything under `local[*]`, so they're simply ignored there.
+`app.conf` values are safe to merge into `--env local` sessions too: the k8s-only keys mean nothing under `local[*]`.
 
 ### Secrets: `secretKeyRef`, never literal values
 
-`spark.conf`'s catalog/S3 config uses `${VAR}` placeholders resolved by `ConfigLoader` from `.env.{env}` — fine for session-time config, since that substitution happens in Python before `.config()` is called. It does **not** work for `--properties-file` (Spark's own properties parser has no `${VAR}` support), so `app.conf` never contains secret values directly. Instead it references a pre-existing k8s Secret:
+`spark.conf` refers to secrets as `${VAR}`; `ConfigLoader` expands them in Python before `.config()`. Spark's own properties parser has no `${VAR}` support, so `submit.conf` instead tells the driver pod where to find the values:
 
 ```
-spark.kubernetes.driver.secretKeyRef.ICEBERG_REST_URI spark-homelab-env:ICEBERG_REST_URI
+spark.kubernetes.driver.secretKeyRef.POLARIS_CREDENTIAL spark-env:POLARIS_CREDENTIAL
 ```
 
-kubelet resolves `<secret-name>:<key>` into a real env var only once the driver container actually starts — the value itself never appears in git, in the spark-submit command, or in `app.conf`. The Secret is created once (not per submission) via `mise run homelab:sync-secret`.
+kubelet turns `<secret>:<key>` into an env var when the driver container starts, so the value never appears in git, in the spark-submit command, or in a conf file. platform-infra's `secrets:sync` creates `compute/spark-env` (the Polaris spark principal and the landing/logs S3 key) and `compute/spark-reader` (the read-only principal).
+
+Laptop runs read the same Secrets: every Spark mise task first evaluates `scripts/homelab-env.sh`, which exports them when the cluster is reachable. That covers `catalog:apply --env homelab` and local's read-only `homelab_*` catalogs (`${HOMELAB_READER_CREDENTIAL:-}`, which only fail when a job actually reads them).
 
 ## What lives where
 
-| Concern | `spark_app/config/{env}/spark.conf` | app's `app.conf` |
-| --- | --- | --- |
-| catalog / S3 (secrets via `${VAR}`) | ✅ | — |
-| executor sizing | ✅ (default) | override if a job needs a different shape |
-| driver's own pod resources (`--env homelab`) | — | ✅ |
-| secret references for the driver pod | — | ✅ |
-| image / namespace / service account | — | neither — literal `--conf` flags constructed by `spark_app/submit.py`, same for every app |
+| Concern | `submit.conf` | `spark.conf` | app's `app.conf` |
+| --- | --- | --- | --- |
+| master, image, namespace, service account (`--env homelab`) | ✅ | — | — |
+| secret references for the driver pod | ✅ | — | — |
+| catalogs, S3, event logs (secrets via `${VAR}`) | — | ✅ | — |
+| executor sizing | — | ✅ (default) | override if a job needs a different shape |
+| driver's own pod resources (`--env homelab`) | — | — | ✅ |

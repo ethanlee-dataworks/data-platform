@@ -33,7 +33,7 @@ mise trust                       # trust mise.toml
 mise run setup                   # Python 3.12 + .venv + packages
 ```
 
-`--env homelab` reads its secrets from `.env.homelab` (gitignored). `--env local` needs no secrets file.
+No secrets file is needed. `--env local` uses fixed dev values; `--env homelab` reads k8s Secrets that platform-infra creates (`scripts/homelab-env.sh` exports them for laptop runs).
 
 `mise run setup` runs:
 
