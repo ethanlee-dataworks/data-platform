@@ -1,6 +1,6 @@
 # Runtime image for `--env homelab` (spark-submit --deploy-mode cluster, no Operator/CRD).
-# --env local never uses this image. CI rebuilds on every push touching spark_app/**,
-# pyproject.toml, uv.lock, or this file.
+# --env local never uses this image. CI rebuilds on every push touching spark/**,
+# catalog/**, pyproject.toml, uv.lock, or this file.
 #
 # Base tag must match pyspark's version in pyproject.toml (pyspark==4.1.1).
 FROM apache/spark:4.1.1-python3
@@ -45,11 +45,15 @@ COPY --chown=spark:spark pyproject.toml uv.lock ./
 # it from PyPI just to run under k8s would duplicate ~480MB for nothing.
 RUN uv sync --frozen --no-dev --no-install-package pyspark && rm -rf "$UV_CACHE_DIR"
 
-COPY --chown=spark:spark spark_app/ spark_app/
+# Framework, then env config, then apps: an app-only change rebuilds only the last layer. Tests stay out.
+COPY --chown=spark:spark spark/__init__.py spark/
+COPY --chown=spark:spark spark/platform/ spark/platform/
+COPY --chown=spark:spark spark/config/ spark/config/
 COPY --chown=spark:spark catalog/ catalog/
+COPY --chown=spark:spark spark/apps/ spark/apps/
 
 # entrypoint.py runs as a bare script path, so only its own dir lands on sys.path by
-# default — add the repo root for `import spark_app...`, plus the base image's own
+# default — add the repo root for `import spark...`, plus the base image's own
 # pyspark/py4j zips (see the --no-install-package pyspark note above).
 ENV PYTHONPATH=/opt/app:/opt/spark/python/lib/pyspark.zip:/opt/spark/python/lib/py4j-0.10.9.9-src.zip
 ENV PYSPARK_PYTHON=/opt/app/.venv/bin/python3

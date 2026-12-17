@@ -43,7 +43,7 @@ services:
       seaweedfs:
         condition: service_healthy
     volumes:
-      - ../fixtures:/fixtures:ro
+      - ./seaweedfs/fixtures:/fixtures:ro
     entrypoint:
       - /bin/sh
       - -c

@@ -6,21 +6,21 @@ Back to the [framework overview](../spark-app-framework.md) · lifecycle context
 
 ## Files are Spark-native properties, not YAML
 
-`spark_app/config/{env}/spark.conf` and each app's `spark_app/{app_name}/app.conf` use the same format as Spark's own `spark-defaults.conf` — one `key value` pair per line, `#` comments, no nesting:
+`spark/config/{env}/spark.conf` and each app's `spark/apps/{app_name}/app.conf` use the same format as Spark's own `spark-defaults.conf` — one `key value` pair per line, `#` comments, no nesting:
 
 ```
 spark.sql.shuffle.partitions 4
 spark.sql.catalog.bronze.uri ${POLARIS_URI}
 ```
 
-This is deliberate: it means an app's `app.conf` can be handed to `spark-submit --properties-file` directly, with zero custom rendering step — see [Submit-time vs session-time](#submit-time-vs-session-time-config) below. Only `spark.*` conf keys live here; there is no app-level dataset/catalog schema anymore — apps call `spark.table(...)` / `spark.read`/`write` directly. Catalog names are the layers (`bronze`, `silver`, `gold`) and are the same in every env, so `bronze.sample.orders` means the same table under `--env local` and `--env homelab`. Which env an input is read from is chosen in code by role (`self.input()` for the running env, `self.input("prod")` for prod data) and resolved through `spark.dataworks.<role>` and `spark.dataworks.landing.<env>` in spark.conf; see `spark_app/common/inputs.py`.
+This is deliberate: it means an app's `app.conf` can be handed to `spark-submit --properties-file` directly, with zero custom rendering step — see [Submit-time vs session-time](#submit-time-vs-session-time-config) below. Only `spark.*` conf keys live here; there is no app-level dataset/catalog schema anymore — apps call `spark.table(...)` / `spark.read`/`write` directly. Catalog names are the layers (`bronze`, `silver`, `gold`) and are the same in every env, so `bronze.sample.orders` means the same table under `--env local` and `--env homelab`. Which env an input is read from is chosen in code by role (`self.input()` for the running env, `self.input("prod")` for prod data) and resolved through `spark.dataworks.<role>` and `spark.dataworks.landing.<env>` in spark.conf; see `spark/platform/inputs.py`.
 
 ## The merge pipeline
 
 ```
 .env.{env} (optional)               → secrets into os.environ (via load_dotenv)
-spark_app/config/{env}/spark.conf   → shared infra (catalog, warehouse, spark.*)
-spark_app/{app_name}/app.conf       → per-app overrides
+spark/config/{env}/spark.conf   → shared infra (catalog, warehouse, spark.*)
+spark/apps/{app_name}/app.conf       → per-app overrides
 ```
 
 ```mermaid
@@ -74,8 +74,8 @@ build_spark_session(app_name, config) -> SparkSession
 `SparkAppBase._build_spark()` is a one-line wrapper over it. The same function is what notebooks call directly — no app object required:
 
 ```python
-from spark_app.common.config.loader import ConfigLoader
-from spark_app.common.spark_session import build_spark_session
+from spark.platform.config.loader import ConfigLoader
+from spark.platform.spark_session import build_spark_session
 
 spark = build_spark_session("notebooks", ConfigLoader.load_global("local"))
 ```
@@ -86,10 +86,10 @@ For `--env homelab`, some settings have to exist **before** the driver pod does,
 
 |  | Needed at `spark-submit` time | Needed at SparkSession-creation time |
 | --- | --- | --- |
-| **Same for every app** | `spark_app/config/{env}/submit.conf`: master, image, namespace, service account, Secret references | `spark_app/config/{env}/spark.conf`: catalogs, S3, event logs, executor sizing |
+| **Same for every app** | `spark/config/{env}/submit.conf`: master, image, namespace, service account, Secret references | `spark/config/{env}/spark.conf`: catalogs, S3, event logs, executor sizing |
 | **Varies per app** | the app's `app.conf`: the driver pod's own resources (`spark.driver.memory`, `spark.kubernetes.driver.request/limit.cores`) | the app's `app.conf`, merged over `spark.conf` like any other override |
 
-`spark_app/submit.py` merges `submit.conf` with the app's `app.conf` (app wins) into one temporary file and passes it as `spark-submit --properties-file`. Driver resources belong there because they fix the driver pod's `requests`/`limits` at creation time; by the time `entrypoint.py` builds the session the pod already exists. Executors are requested by the running driver, so their sizing stays in `spark.conf`.
+`spark/platform/submit.py` merges `submit.conf` with the app's `app.conf` (app wins) into one temporary file and passes it as `spark-submit --properties-file`. Driver resources belong there because they fix the driver pod's `requests`/`limits` at creation time; by the time `entrypoint.py` builds the session the pod already exists. Executors are requested by the running driver, so their sizing stays in `spark.conf`.
 
 `app.conf` values are safe to merge into `--env local` sessions too: the k8s-only keys mean nothing under `local[*]`.
 

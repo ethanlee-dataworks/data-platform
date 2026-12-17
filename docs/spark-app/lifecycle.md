@@ -80,7 +80,7 @@ sequenceDiagram
     participant Factory as AppFactory
     participant App as app instance
 
-    CLI->>Entry: python -m spark_app.entrypoint --app_name … --env …
+    CLI->>Entry: python -m spark.platform.entrypoint --app_name … --env …
     Entry->>Factory: build()
     Factory->>Factory: import app.py, find the SparkAppBase subclass
     Factory->>Factory: Batch? require --ymd/--hms · Ops? reject them

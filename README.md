@@ -57,11 +57,11 @@ Entering the project directory auto-activates `.venv` (`python.uv_venv_auto`).
 mise run jupyter   # opens notebooks/
 ```
 
-Get a `SparkSession` using the same env config (`spark_app/config/{env}/spark.conf`) as the app framework:
+Get a `SparkSession` using the same env config (`spark/config/{env}/spark.conf`) as the app framework:
 
 ```python
-from spark_app.common.config.loader import ConfigLoader
-from spark_app.common.spark_session import build_spark_session
+from spark.platform.config.loader import ConfigLoader
+from spark.platform.spark_session import build_spark_session
 
 spark = build_spark_session("notebooks", ConfigLoader.load_global("local"))
 ```
@@ -72,7 +72,7 @@ See `notebooks/sample.ipynb` for a full example.
 
 Docker Compose (`docker/compose.yml`) runs the same storage, catalog and credential path as the homelab cluster:
 
-- **SeaweedFS**: S3 API and STS. Buckets `dataworks-local-landing`, `-warehouse`, `-logs`. The sample parquet from `fixtures/` is copied to `landing/sample/orders/`.
+- **SeaweedFS**: S3 API and STS. Buckets `dataworks-local-landing`, `-warehouse`, `-logs`. The sample parquet from `docker/seaweedfs/fixtures/` is copied to `landing/sample/orders/`.
 - **Polaris** on **Postgres**: Iceberg REST catalogs `bronze`, `silver`, `gold`, and a `spark` principal that can write to all three.
 
 Spark holds no storage key for tables. It logs in to Polaris, and Polaris returns short-lived S3 keys scoped to the table path (credential vending through SeaweedFS STS). Only the landing and logs buckets, which sit outside the catalog, use a fixed SeaweedFS key.
@@ -86,7 +86,7 @@ mise run infra:up
 | SeaweedFS S3, STS | http://localhost:8333             |
 | Polaris           | http://localhost:8181/api/catalog |
 
-Every key and password in the stack is a fixed development value, committed on purpose (`docker/compose.yml`, `spark_app/config/local/spark.conf`). The setup services are safe to run again; `infra:up` repeats them each time.
+Every key and password in the stack is a fixed development value, committed on purpose (`docker/compose.yml`, `spark/config/local/spark.conf`). The setup services are safe to run again; `infra:up` repeats them each time.
 
 Apply Iceberg DDL (once per fresh stack, or after DDL changes):
 
@@ -96,7 +96,7 @@ mise run catalog:apply --env local --layer bronze --domain sample --table orders
 
 ## Run apps
 
-Requires OpenJDK. Use `--env local` on the Mac; `--env homelab` or `--env aws` for remote targets (see `spark_app/config/{env}/`).
+Requires OpenJDK. Use `--env local` on the Mac; `--env homelab` or `--env aws` for remote targets (see `spark/config/{env}/`).
 
 Start the local stack before running apps (`mise run infra:up`).
 
@@ -127,7 +127,7 @@ convs = spark.table(self.input().table("bronze.ads.conversions"))    # the env t
 files = spark.read.parquet(self.input().landing("ads/conversions/"))  # landing file
 ```
 
-`spark_app/config/{env}/spark.conf` maps the role to an env (`spark.dataworks.prod`) and each env to its landing bucket (`spark.dataworks.landing.<env>`). Under `--env homelab` or `--env aws`, prod is the env itself, so the same code reads its own data. Under `--env local`, prod data comes through read-only `<env>_<layer>` catalogs (`homelab_bronze.ads.clicks`). Writes always go to the env the app runs in. Iceberg tables are read through the catalog only, never by path.
+`spark/config/{env}/spark.conf` maps the role to an env (`spark.dataworks.prod`) and each env to its landing bucket (`spark.dataworks.landing.<env>`). Under `--env homelab` or `--env aws`, prod is the env itself, so the same code reads its own data. Under `--env local`, prod data comes through read-only `<env>_<layer>` catalogs (`homelab_bronze.ads.clicks`). Writes always go to the env the app runs in. Iceberg tables are read through the catalog only, never by path.
 
 ### Any app
 

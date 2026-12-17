@@ -67,24 +67,24 @@ run = "docker compose -f docker/compose.yml down"
 [tasks."catalog:apply"]
 description = "Apply Iceberg DDL from catalog/ddl/"
 raw_args = true
-run = 'uv run python -m spark_app.submit --app_name catalog.ddl'
+run = 'uv run python -m spark.platform.submit --app_name catalog.ddl'
 
 [tasks."catalog:drop"]
 description = "Drop Iceberg table (catalog/ddl target)"
 raw_args = true
-run = 'uv run python -m spark_app.submit --app_name catalog.ddl --drop true'
+run = 'uv run python -m spark.platform.submit --app_name catalog.ddl --drop true'
 
 # ── Spark apps ───────────────────────────────────────────────────────
 # Spark tasks first export the read-only homelab Secret (scripts/homelab-env.sh) for
 # local runs that read homelab. --env homelab runs get theirs inside the cluster.
 
 [tasks.spark-app]
-description = "Run a Spark app via spark_app/submit.py (local direct-exec or homelab spark-submit dispatch)"
+description = "Run a Spark app via spark/platform/submit.py (local direct-exec or homelab spark-submit dispatch)"
 raw_args = true
-run = 'eval "$(sh scripts/homelab-env.sh)"; uv run python -m spark_app.submit'
+run = 'eval "$(sh scripts/homelab-env.sh)"; uv run python -m spark.platform.submit'
 
 [tasks."sample:ingest"]
-description = "Run sample.orders_ingest via spark_app/submit.py. --env local (default, requires infra:up + catalog:apply): direct execution. --env homelab: spark-submit --deploy-mode cluster (no operator/CRD)."
+description = "Run sample.orders_ingest via spark/platform/submit.py. --env local (default, requires infra:up + catalog:apply): direct execution. --env homelab: spark-submit --deploy-mode cluster (no operator/CRD)."
 usage = '''
 flag "-e --env <env>" help="local | homelab (default: local)"
 '''
@@ -93,7 +93,7 @@ set -eu
 eval "$(sh scripts/homelab-env.sh)"
 YMD=$(date +%Y-%m-%d)
 HMS=$(date +%H%M%S)
-uv run python -m spark_app.submit \
+uv run python -m spark.platform.submit \
   --app_name sample.orders_ingest \
   --env "${usage_env:-local}" \
   --ymd "$YMD" \
@@ -101,7 +101,7 @@ uv run python -m spark_app.submit \
 '''
 
 [tasks.sample]
-description = "Run sample.orders_summary via spark_app/submit.py. --env local (default, requires sample:ingest first): direct execution. --env homelab: spark-submit --deploy-mode cluster (no operator/CRD)."
+description = "Run sample.orders_summary via spark/platform/submit.py. --env local (default, requires sample:ingest first): direct execution. --env homelab: spark-submit --deploy-mode cluster (no operator/CRD)."
 usage = '''
 flag "-e --env <env>" help="local | homelab (default: local)"
 '''
@@ -110,7 +110,7 @@ set -eu
 eval "$(sh scripts/homelab-env.sh)"
 YMD=$(date +%Y-%m-%d)
 HMS=$(date +%H%M%S)
-uv run python -m spark_app.submit \
+uv run python -m spark.platform.submit \
   --app_name sample.orders_summary \
   --env "${usage_env:-local}" \
   --ymd "$YMD" \
