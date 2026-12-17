@@ -1,9 +1,0 @@
-[sqlfluff]
-dialect = sparksql
-templater = raw
-# Iceberg TBLPROPERTIES keys (format-version, write.format.default, …) are
-# hyphenated/dotted string literals, not identifiers — RF05 false-positives on them.
-exclude_rules = RF05
-
-[sqlfluff:indentation]
-tab_space_size = 2

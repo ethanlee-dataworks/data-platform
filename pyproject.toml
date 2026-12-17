@@ -26,3 +26,17 @@ packages = ["spark_app"]
 [tool.ruff]
 line-length = 120
 exclude = ["notebooks/*.ipynb"]
+cache-dir = "~/.cache/ruff/data-platform"
+
+[tool.pytest.ini_options]
+cache_dir = "~/.cache/pytest/data-platform"
+
+[tool.sqlfluff.core]
+dialect = "sparksql"
+templater = "raw"
+# Iceberg TBLPROPERTIES keys (format-version, write.format.default, …) are
+# hyphenated/dotted string literals, not identifiers. RF05 false-positives on them.
+exclude_rules = "RF05"
+
+[tool.sqlfluff.indentation]
+tab_space_size = 2
