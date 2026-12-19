@@ -105,7 +105,7 @@ Start the local stack before running apps (`mise run infra:up`).
 **Ingest**: landing parquet → `bronze.sample.orders`:
 
 ```bash
-mise run catalog:apply --env local --layer bronze --domain sample --table orders
+mise run catalog:apply
 mise run sample:ingest
 ```
 
@@ -116,6 +116,21 @@ mise run sample
 ```
 
 Ingest reads `s3a://dataworks-local-landing/sample/orders/orders.parquet`. Summary reads `bronze.sample.orders` from the env that plays the prod role.
+
+### Table DDL
+
+Each Iceberg table has one file, `catalog/ddl/{layer}/{domain}/{table}.sql`, holding the `CREATE TABLE` for its current shape. To change a table, edit the file. `catalog.ddl` compares the file with the table and runs what is missing:
+
+| Difference                                                                    | Result                      |
+| ----------------------------------------------------------------------------- | --------------------------- |
+| Table does not exist                                                          | Created, with its namespace |
+| New column in the file                                                        | Added at the same position  |
+| Wider type (`INT` → `BIGINT`, `FLOAT` → `DOUBLE`, larger `DECIMAL` precision) | Applied                     |
+| Column in the table but not in the file                                       | Kept, with a warning        |
+| Different column comment                                                      | Not applied, with a warning |
+| Any other type change, `NOT NULL`, partitioning, table properties             | Error                       |
+
+Every table is planned first, and one error stops the run before anything changes. Locally, run `mise run catalog:apply` (`--dry-run` shows the plan). On homelab, trigger the `catalog_ddl` Airflow DAG (`dags/catalog/ddl.py`).
 
 ### Reading inputs from another env
 
@@ -171,8 +186,8 @@ Config merge, app layout, and startup logs: [docs/spark-app-framework.md](docs/s
 | `mise run setup` | Install Python 3.12, sync `.venv` |
 | `mise run infra:up` | Start SeaweedFS + Polaris + Postgres, create buckets, catalogs and the spark principal |
 | `mise run infra:down` | Stop local stack |
-| `mise run catalog:apply --env local --layer … --domain … --table …` | Apply Iceberg DDL |
-| `mise run catalog:drop --env local --layer … --domain … --table …` | Drop Iceberg table |
+| `mise run catalog:apply [--layer … --domain … --table …] [--dry-run]` | Make local Iceberg tables match `catalog/ddl/` |
+| `mise run catalog:drop --layer … --domain … --table …` | Drop a local Iceberg table |
 | `mise run sample:ingest` | Run `sample.orders_ingest` (needs catalog:apply) |
 | `mise run sample` | Run `sample.orders_summary` (needs sample:ingest) |
 | `mise run spark-app -- ...` | Run any Spark app |
