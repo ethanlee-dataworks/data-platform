@@ -50,6 +50,7 @@ jobs:
           context: .
           file: docker/spark/Dockerfile
           push: true
+          build-args: GIT_SHA=${{ github.sha }}
           tags: |
             ghcr.io/ethanlee-dataworks/data-platform/spark:${{ steps.vars.outputs.branch_slug }}-latest
             ghcr.io/ethanlee-dataworks/data-platform/spark:${{ steps.vars.outputs.branch_slug }}-${{ steps.vars.outputs.timestamp }}

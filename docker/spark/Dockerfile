@@ -59,5 +59,9 @@ ENV PYTHONPATH=/opt/app:/opt/spark/python/lib/pyspark.zip:/opt/spark/python/lib/
 ENV PYSPARK_PYTHON=/opt/app/.venv/bin/python3
 ENV PATH="/opt/app/.venv/bin:${PATH}"
 
+# Logged by catalog.ddl, so a run shows which commit's DDL it applied.
+ARG GIT_SHA=unknown
+ENV GIT_SHA=${GIT_SHA}
+
 # Base image's own ENTRYPOINT/CMD stays — spark-submit --deploy-mode cluster needs it.
 USER spark

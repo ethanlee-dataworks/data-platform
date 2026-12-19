@@ -103,7 +103,7 @@ spark.kubernetes.driver.secretKeyRef.POLARIS_CREDENTIAL spark-env:POLARIS_CREDEN
 
 kubelet turns `<secret>:<key>` into an env var when the driver container starts, so the value never appears in git, in the spark-submit command, or in a conf file. platform-infra's `secrets:sync` creates `compute/spark-env` (the Polaris spark principal and the landing/logs S3 key) and `compute/spark-reader` (the read-only principal).
 
-Laptops get only `compute/spark-reader`: Spark mise tasks first evaluate `scripts/homelab-env.sh`, which exports it when the cluster is reachable. Local runs use it for the read-only `homelab_*` catalogs and homelab landing (`${HOMELAB_READER_CREDENTIAL:-}`, `${HOMELAB_LANDING_ACCESS_KEY:-}`; unset, they fail only when a job reads them). Nothing that writes to homelab runs on a laptop: `catalog:apply --env homelab` goes through `submit.py` like any other homelab app.
+Laptops get only `compute/spark-reader`: Spark mise tasks first evaluate `scripts/homelab-env.sh`, which exports it when the cluster is reachable. Local runs use it for the read-only `homelab_*` catalogs and homelab landing (`${HOMELAB_READER_CREDENTIAL:-}`, `${HOMELAB_LANDING_ACCESS_KEY:-}`; unset, they fail only when a job reads them). Nothing that writes to homelab runs on a laptop: homelab DDL runs in the cluster through the `catalog_ddl` Airflow DAG, and `catalog:apply` only touches the local stack.
 
 ## What lives where
 
