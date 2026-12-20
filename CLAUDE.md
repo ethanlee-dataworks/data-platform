@@ -11,7 +11,7 @@ Data platform repo for running Spark apps (PySpark 4.1.1 + Iceberg 1.11.0, match
 Always use `mise run <task>`, not raw `uv`/`pytest`/`ruff`/`sqlfluff` invocations.
 
 - `mise run setup` — installs Python 3.12 + `uv sync`
-- `mise run format` — ruff (`check --fix` + `format`) + sqlfluff fix (sparksql dialect) + prettier (markdown). Subtasks `format:py` / `format:sql` / `format:docs` take `-f/--file <path>` to scope. There is no separate lint-only task — lint is bundled into `format:py`/`format:sql` with `--fix`.
+- `mise run format` — ruff (`check --fix` + `format`) + sqlfluff fix (sparksql dialect) + prettier (markdown). Subtasks `format:py` / `format:sql` / `format:docs` take `-f/--file <path>` to scope. `mise run lint` is the check-only version (CI runs it).
 - `mise run test` — `uv run pytest`. `spark/tests/` is framework smoke tests only (mocked `spark` fixture, no real Spark/Docker needed).
 - `mise run infra:up` / `infra:down` — local SeaweedFS (S3 + STS) + Polaris (on Postgres) stack (docker compose). `infra:up` also runs the idempotent setup services: buckets + landing fixture (`seaweedfs-setup`), Polaris catalogs/principal/grants (`polaris-setup`, official `polaris setup apply` CLI on `docker/polaris/setup.yaml`)
 - `mise run catalog:apply [--layer <l> --domain <d> --table <t>] [--dry-run]` / `catalog:drop --layer --domain --table` — local only. Homelab DDL runs through the `catalog_ddl` Airflow DAG
@@ -19,7 +19,7 @@ Always use `mise run <task>`, not raw `uv`/`pytest`/`ruff`/`sqlfluff` invocation
 - `mise run sample:ingest` / `mise run sample` — runs `sample.orders_ingest` / `sample.orders_summary` via `spark.platform.submit`, auto-computing `--ymd`/`--hms` via shell `date` (these two tasks know their target apps are `SparkBatchAppBase`); `-e local` (default) executes in-process, `-e homelab` dispatches a real `spark-submit --deploy-mode cluster` (no Spark Operator/CRD — plain client-mode submit)
 - `spark-app`/`sample*` first eval `scripts/homelab-env.sh`, which exports the read-only `compute/spark-reader` Secret (made by platform-infra `secrets:sync`) when the cluster is reachable, and prints nothing otherwise. Laptops never get a key that writes to homelab.
 
-CI (`.github/workflows/build-spark-image.yml`) only builds/pushes the Spark Docker image on changes under `spark/**` (except tests), `catalog/**`, `pyproject.toml`, `uv.lock`, `docker/spark/**` — it does not run tests or lint. `mise run test`/`mise run format` are manual disciplines.
+CI: `.github/workflows/check.yml` runs `mise run lint` and `mise run test` on every push. `build-spark-image.yml` builds/pushes the Spark Docker image on changes under `spark/**` (except tests), `catalog/**`, `pyproject.toml`, `uv.lock`, `docker/spark/**`; it does not wait for the checks.
 
 ## Architecture
 

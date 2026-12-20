@@ -25,7 +25,7 @@ packages = ["spark"]
 
 [tool.ruff]
 line-length = 120
-exclude = ["notebooks/*.ipynb"]
+extend-exclude = ["notebooks/*.ipynb"]
 cache-dir = "~/.cache/ruff/data-platform"
 
 [tool.pytest.ini_options]

@@ -45,7 +45,7 @@ Packages installed into `.venv` include:
 | Group   | Packages                                     |
 | ------- | -------------------------------------------- |
 | runtime | `pyspark` (4.1.1), `pyyaml`, `python-dotenv` |
-| dev     | `pytest`, `ruff`, `jupyterlab`               |
+| dev     | `pytest`, `ruff`, `sqlfluff`, `jupyterlab`   |
 
 `mise run setup` does **not** install or start: OpenJDK, Docker, or Jupyter. Use `mise run jupyter` when you want a notebook server.
 
@@ -188,6 +188,7 @@ Config merge, app layout, and startup logs: [docs/spark-app-framework.md](docs/s
 | `mise run infra:down` | Stop local stack |
 | `mise run catalog:apply [--layer … --domain … --table …] [--dry-run]` | Make local Iceberg tables match `catalog/ddl/` |
 | `mise run catalog:drop --layer … --domain … --table …` | Drop a local Iceberg table |
+| `mise run lint` / `mise run test` | What CI runs on every push |
 | `mise run sample:ingest` | Run `sample.orders_ingest` (needs catalog:apply) |
 | `mise run sample` | Run `sample.orders_summary` (needs sample:ingest) |
 | `mise run spark-app -- ...` | Run any Spark app |

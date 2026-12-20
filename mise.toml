@@ -1,6 +1,7 @@
 [tools]
 python = "3.12"
 prettier = "3.5.3"
+uv = "0.14.0"
 
 [settings]
 python.uv_venv_auto = "create|source"
@@ -51,6 +52,16 @@ fi
 [tasks.test]
 description = "Run pytest"
 run = "uv run pytest"
+
+[tasks.lint]
+description = "Check formatting and lint without changing files (CI runs this)"
+run = [
+  "uv run ruff check .",
+  "uv run ruff format --check .",
+  "uv run sqlfluff lint .",
+  # Respects .gitignore, so work/ is skipped.
+  'prettier --check --prose-wrap never --print-width 120 "**/*.md"',
+]
 
 # ── Local infra (SeaweedFS + Polaris + Postgres via docker compose) ──
 
