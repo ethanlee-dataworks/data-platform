@@ -9,14 +9,16 @@ USER root
 
 # Iceberg/S3 jars, baked in so pods never need Maven access at submit time. Resolved via
 # Ivy (spark-submit --packages), not individual curls — curl only grabs the named jars
-# and misses transitive deps (e.g. iceberg-aws-bundle needs AWS SDK v2's S3 Transfer
-# Manager), which throws ClassNotFoundException at runtime, not at build time.
+# and misses transitive deps, which throws ClassNotFoundException at runtime, not at build
+# time. One AWS SDK for both Iceberg and S3A, at the version Iceberg was built with: with
+# iceberg-aws-bundle there were two, and executors died when Iceberg closed its S3 client
+# (NoSuchMethodError: IoUtils.closeQuietlyV2). Keep in step with spark/config/local/spark.conf.
 ARG ICEBERG_VERSION=1.11.0
 ARG HADOOP_AWS_VERSION=3.4.1
-ARG AWS_SDK_VERSION=1.12.367
+ARG AWS_SDK_VERSION=2.44.4
 RUN echo "print('resolved')" > /tmp/noop.py && \
     "$SPARK_HOME/bin/spark-submit" \
-      --packages "org.apache.iceberg:iceberg-spark-runtime-4.1_2.13:${ICEBERG_VERSION},org.apache.iceberg:iceberg-aws-bundle:${ICEBERG_VERSION},org.apache.hadoop:hadoop-aws:${HADOOP_AWS_VERSION},com.amazonaws:aws-java-sdk-bundle:${AWS_SDK_VERSION}" \
+      --packages "org.apache.iceberg:iceberg-spark-runtime-4.1_2.13:${ICEBERG_VERSION},org.apache.hadoop:hadoop-aws:${HADOOP_AWS_VERSION},software.amazon.awssdk:bundle:${AWS_SDK_VERSION}" \
       --conf spark.jars.ivy=/tmp/.ivy2 \
       /tmp/noop.py && \
     find /tmp/.ivy2/jars -name '*.jar' -exec cp -n {} "$SPARK_HOME/jars/" \; && \
