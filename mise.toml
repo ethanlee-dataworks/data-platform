@@ -103,6 +103,25 @@ uv run python -m spark.platform.submit --app_name catalog.ddl --env local --drop
   --layer "$usage_layer" --domain "$usage_domain" --table "$usage_table"
 '''
 
+# ── Criteo source data (simulator/) ─────────────────────────────────
+
+[tasks."criteo:download"]
+description = "Download the Criteo attribution dataset (about 650 MB) to data/criteo/ and convert it to Parquet"
+run = "uv run python -m simulator.criteo.download"
+
+# Uses the local stack's admin key: the sender is outside the platform, so Spark's key stays read-only on landing.
+[tasks."criteo:split"]
+description = "Split the dataset into daily impression, click and conversion files in the local landing bucket (requires infra:up + criteo:download)"
+usage = '''
+flag "--start <date>" help="first day (default: 2024-01-01)"
+flag "--end <date>" help="last day, inclusive (default: 2024-03-01)"
+'''
+env = { S3_ENDPOINT = "localhost:8333", S3_USE_SSL = "false", AWS_ACCESS_KEY_ID = "dev-admin", AWS_SECRET_ACCESS_KEY = "dev-admin-secret" }
+run = '''
+uv run python -m simulator.criteo.split --out s3://dataworks-local-landing/criteo \
+  --start "${usage_start:-2024-01-01}" --end "${usage_end:-2024-03-01}"
+'''
+
 # ── Spark apps ───────────────────────────────────────────────────────
 # Spark tasks first export the read-only homelab Secret (scripts/homelab-env.sh) for
 # local runs that read homelab. --env homelab runs get theirs inside the cluster.

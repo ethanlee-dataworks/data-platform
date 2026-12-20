@@ -10,8 +10,8 @@ __pycache__/
 # Jupyter
 .ipynb_checkpoints/
 
-# Local data lake volume (MinIO persist)
-data/
+# Downloaded datasets (criteo:download)
+/data/
 
 # Env secrets (see .env.<env>.example)
 .env.*

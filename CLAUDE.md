@@ -12,7 +12,8 @@ Always use `mise run <task>`, not raw `uv`/`pytest`/`ruff`/`sqlfluff` invocation
 
 - `mise run setup` — installs Python 3.12 + `uv sync`
 - `mise run format` — ruff (`check --fix` + `format`) + sqlfluff fix (sparksql dialect) + prettier (markdown). Subtasks `format:py` / `format:sql` / `format:docs` take `-f/--file <path>` to scope. `mise run lint` is the check-only version (CI runs it).
-- `mise run test` — `uv run pytest`. `spark/tests/` is framework smoke tests only (mocked `spark` fixture, no real Spark/Docker needed).
+- `mise run test` — `uv run pytest`. `spark/tests/` is framework smoke tests only (mocked `spark` fixture, no real Spark/Docker needed). `simulator/tests/` runs real DuckDB on small in-memory rows.
+- `mise run criteo:download` / `criteo:split [--start --end]` — fetch the Criteo dataset to `data/criteo/` (gitignored) and write it to local landing as daily impression/click/conversion files. Code in `simulator/criteo/` (DuckDB, not in the Spark image): it stands in for systems outside the platform, so Spark apps must not import it.
 - `mise run infra:up` / `infra:down` — local SeaweedFS (S3 + STS) + Polaris (on Postgres) stack (docker compose). `infra:up` also runs the idempotent setup services: buckets + landing fixture (`seaweedfs-setup`), Polaris catalogs/principal/grants (`polaris-setup`, official `polaris setup apply` CLI on `docker/polaris/setup.yaml`)
 - `mise run catalog:apply [--layer <l> --domain <d> --table <t>] [--dry-run]` / `catalog:drop --layer --domain --table` — local only. Homelab DDL runs through the `catalog_ddl` Airflow DAG
 - `mise run spark-app -- --app_name <dotted> --env <local|homelab|aws> [--ymd --hms] [--key value ...]` — generic runner via `spark.platform.submit`; caller must supply `--ymd`/`--hms` themselves if the target app needs them (this task doesn't know the app's type)

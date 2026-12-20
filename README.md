@@ -42,10 +42,10 @@ No secrets file is needed. `--env local` uses fixed dev values; `--env homelab` 
 
 Packages installed into `.venv` include:
 
-| Group   | Packages                                     |
-| ------- | -------------------------------------------- |
-| runtime | `pyspark` (4.1.1), `pyyaml`, `python-dotenv` |
-| dev     | `pytest`, `ruff`, `sqlfluff`, `jupyterlab`   |
+| Group   | Packages                                             |
+| ------- | ---------------------------------------------------- |
+| runtime | `pyspark` (4.1.1), `pyyaml`, `python-dotenv`         |
+| dev     | `pytest`, `ruff`, `sqlfluff`, `jupyterlab`, `duckdb` |
 
 `mise run setup` does **not** install or start: OpenJDK, Docker, or Jupyter. Use `mise run jupyter` when you want a notebook server.
 
@@ -116,6 +116,25 @@ mise run sample
 ```
 
 Ingest reads `s3a://dataworks-local-landing/sample/orders/orders.parquet`. Summary reads `bronze.sample.orders` from the env that plays the prod role.
+
+### Criteo source data
+
+The ad pipeline uses the [Criteo attribution dataset](https://huggingface.co/datasets/criteo/criteo-attribution-dataset) (CC BY-NC-SA 4.0): 16.5 million ad impressions, each already joined with its click and its later conversion. The data is not in this repository.
+
+```bash
+mise run criteo:download   # about 650 MB, checked against a pinned SHA-256, to data/criteo/
+mise run criteo:split      # daily files in the local landing bucket
+```
+
+In production these arrive separately: the ad server sends impressions and clicks as they happen, and the advertiser reports conversions once a day. `criteo:split` restores that, and drops everything an ad server could not have known at the time, such as which clicks led to a conversion. Timestamp 0 becomes 2024-01-01 00:00 UTC.
+
+| Path in landing | Days | Complete when |
+| --- | --- | --- |
+| `criteo/impressions/dt=YYYY-MM-DD/part-0.parquet` | 2024-01-01 to 01-31 | `_SUCCESS` exists (also on later days, which have no ads) |
+| `criteo/clicks/dt=YYYY-MM-DD/part-0.parquet` | 2024-01-01 to 01-31 | same |
+| `criteo/conversions/dt=YYYY-MM-DD/conversions.parquet` | 2024-01-01 to 03-01 | the file exists |
+
+Running a day again replaces the same files with the same content. `--start` and `--end` limit the days.
 
 ### Table DDL
 
@@ -188,6 +207,8 @@ Config merge, app layout, and startup logs: [docs/spark-app-framework.md](docs/s
 | `mise run infra:down` | Stop local stack |
 | `mise run catalog:apply [--layer … --domain … --table …] [--dry-run]` | Make local Iceberg tables match `catalog/ddl/` |
 | `mise run catalog:drop --layer … --domain … --table …` | Drop a local Iceberg table |
+| `mise run criteo:download` | Download the Criteo dataset to `data/criteo/` |
+| `mise run criteo:split [--start … --end …]` | Split it into daily files in the local landing bucket |
 | `mise run lint` / `mise run test` | What CI runs on every push |
 | `mise run sample:ingest` | Run `sample.orders_ingest` (needs catalog:apply) |
 | `mise run sample` | Run `sample.orders_summary` (needs sample:ingest) |
