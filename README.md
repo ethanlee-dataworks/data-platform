@@ -12,7 +12,6 @@ Install these on the host before `mise run setup`. System Python is not required
 | --- | --- | --- |
 | [mise](https://mise.jdx.dev/) | Python version + task runner | `brew install mise` |
 | [uv](https://docs.astral.sh/uv/) | venv + package sync | `brew install uv` |
-| OpenJDK | PySpark (JVM) | `brew install openjdk` |
 | Docker | Local stack (SeaweedFS, Polaris) | [Docker Desktop](https://www.docker.com/products/docker-desktop/) |
 
 Configure mise in `~/.zshrc`:
@@ -37,7 +36,7 @@ No secrets file is needed. `--env local` uses fixed dev values; `--env homelab` 
 
 `mise run setup` runs:
 
-1. `mise install` — Python 3.12 (from `mise.toml`)
+1. `mise install` — Python 3.12, Java 17, uv and prettier (from `mise.toml`)
 2. `uv sync` — create `.venv` and install packages from `pyproject.toml`
 
 Packages installed into `.venv` include:
@@ -47,7 +46,7 @@ Packages installed into `.venv` include:
 | runtime | `pyspark` (4.1.1), `pyyaml`, `python-dotenv`                |
 | dev     | `pytest`, `ruff`, `sqlfluff`, `jupyterlab`, `duckdb`, `dbt` |
 
-`mise run setup` does **not** install or start: OpenJDK, Docker, or Jupyter. Use `mise run jupyter` when you want a notebook server.
+`mise run setup` does **not** install or start Docker, or start Jupyter. Use `mise run jupyter` when you want a notebook server.
 
 Entering the project directory auto-activates `.venv` (`python.uv_venv_auto`).
 
@@ -96,7 +95,7 @@ mise run catalog:apply --env local --layer bronze --domain sample --table orders
 
 ## Run apps
 
-Requires OpenJDK. Use `--env local` on the Mac; `--env homelab` or `--env aws` for remote targets (see `spark/config/{env}/`).
+Use `--env local` on the Mac; `--env homelab` or `--env aws` for remote targets (see `spark/config/{env}/`).
 
 Start the local stack before running apps (`mise run infra:up`).
 

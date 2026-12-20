@@ -1,5 +1,6 @@
 [tools]
 python = "3.12"
+java = "temurin-17" # Spark 4.1 fails on Java 24 and later
 prettier = "3.5.3"
 uv = "0.14.0"
 
