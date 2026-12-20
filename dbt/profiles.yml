@@ -1,0 +1,48 @@
+# DuckDB runs inside dbt and reads and writes Iceberg through Polaris, which hands out the S3 keys.
+dataworks:
+  target: local
+  outputs:
+    local:
+      type: duckdb
+      path: ":memory:"
+      threads: 4
+      extensions: [httpfs, iceberg]
+      settings: { TimeZone: UTC }
+      secrets:
+        - name: polaris
+          type: iceberg
+          client_id: dev-spark
+          client_secret: dev-spark-secret
+          oauth2_server_uri: http://localhost:8181/api/catalog/v1/oauth/tokens
+          oauth2_scope: PRINCIPAL_ROLE:ALL
+      attach:
+        - path: silver
+          alias: silver
+          type: iceberg
+          options: { uri: "http://localhost:8181/api/catalog", secret: polaris }
+        - path: gold
+          alias: gold
+          type: iceberg
+          options: { uri: "http://localhost:8181/api/catalog", secret: polaris }
+    homelab:
+      type: duckdb
+      path: ":memory:"
+      threads: 2
+      extensions: [httpfs, iceberg]
+      settings: { TimeZone: UTC }
+      secrets:
+        - name: polaris
+          type: iceberg
+          client_id: "{{ env_var('POLARIS_CLIENT_ID', '') }}"
+          client_secret: "{{ env_var('POLARIS_CLIENT_SECRET', '') }}"
+          oauth2_server_uri: https://polaris-homelab.revelly.io/api/catalog/v1/oauth/tokens
+          oauth2_scope: PRINCIPAL_ROLE:ALL
+      attach:
+        - path: silver
+          alias: silver
+          type: iceberg
+          options: { uri: "https://polaris-homelab.revelly.io/api/catalog", secret: polaris }
+        - path: gold
+          alias: gold
+          type: iceberg
+          options: { uri: "https://polaris-homelab.revelly.io/api/catalog", secret: polaris }

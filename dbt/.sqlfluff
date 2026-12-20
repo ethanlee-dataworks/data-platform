@@ -1,0 +1,20 @@
+# The rest of the repo is Spark SQL without templates (pyproject.toml).
+[sqlfluff]
+dialect = duckdb
+templater = jinja
+# ST06 reorders columns. ST07 rewrites USING as ON, which breaks a FULL JOIN on several tables.
+exclude_rules = RF02, RF04, RF05, ST06, ST07, ST11
+max_line_length = 120
+
+[sqlfluff:templater:jinja]
+apply_dbt_builtins = True
+load_macros_from_path = macros
+
+[sqlfluff:indentation]
+tab_space_size = 4
+
+[sqlfluff:layout:type:comma]
+line_position = trailing
+
+[sqlfluff:rules:capitalisation.keywords]
+capitalisation_policy = lower

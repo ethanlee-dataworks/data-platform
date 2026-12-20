@@ -1,0 +1,38 @@
+models:
+  - name: campaign_daily
+    description: >
+      One row per campaign and day. Impressions, clicks, cost and attributed conversions are counted on the day of
+      the impression or click, conversions and criteo_label_conversions on the day of the conversion.
+    data_tests:
+      - unique_together: { arguments: { columns: [campaign_id, date] } }
+    columns:
+      - { name: campaign_id, data_tests: [not_null] }
+      - { name: date, data_tests: [not_null] }
+      - name: ctr
+        data_tests: [{ in_range: { arguments: { min: 0, max: 1 }, config: { severity: warn } } }]
+      - name: cvr
+        data_tests: [{ in_range: { arguments: { min: 0, max: 1 }, config: { severity: warn } } }]
+      - name: cpa_last_click
+        data_tests: [{ in_range: { arguments: { min: 0 }, config: { severity: warn } } }]
+      - name: is_final
+        description: False while later conversions can still add credit to this day (30 days).
+        data_tests: [not_null]
+
+  - name: attribution_comparison
+    description: One row per conversion day, campaign and attribution model, next to what the advertiser credited.
+    data_tests:
+      - unique_together: { arguments: { columns: [conversion_date, campaign_id, model] } }
+    columns:
+      - name: model
+        data_tests:
+          - accepted_values: { arguments: { values: [last_click, first_click, linear, time_decay_7d] } }
+      - name: overclaim_conversions
+        description: Conversions the model credits to Criteo beyond the ones the advertiser credited.
+
+  - name: conversion_lag
+    description: Conversions by the number of days since the first touch, first click and last click.
+    data_tests:
+      - unique_together: { arguments: { columns: [conversion_date, campaign_id, lag_basis, lag_days] } }
+    columns:
+      - name: lag_days
+        data_tests: [{ in_range: { arguments: { min: 0, max: 30 } } }]

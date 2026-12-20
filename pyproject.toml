@@ -9,10 +9,16 @@ dependencies = [
 ]
 
 [dependency-groups]
-# Not in the Spark image: simulator/ stands in for systems outside the platform.
+# simulator and dbt run in their own images, not in the Spark one.
 simulator = ["duckdb==2.0.1"]
+dbt = [
+    "dbt-core==1.12.8",
+    "dbt-duckdb==1.12.0",
+    "duckdb==2.0.1",
+]
 dev = [
     { include-group = "simulator" },
+    { include-group = "dbt" },
     "pytest>=8.0",
     "ruff>=0.9.0",
     "jupyterlab>=4.0",

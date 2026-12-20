@@ -1,0 +1,10 @@
+sources:
+  - name: criteo
+    database: silver
+    schema: criteo
+    tables:
+      - name: impressions
+      - name: clicks
+      - name: conversions
+      - name: user_journeys
+      - name: attribution

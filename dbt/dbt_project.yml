@@ -1,0 +1,15 @@
+name: dataworks
+version: "1.0"
+config-version: 2
+profile: dataworks
+
+
+models:
+  dataworks:
+    +database: gold
+    +materialized: incremental
+    # Not "table": it renames a new table into place, which Iceberg REST catalogs refuse.
+    +incremental_strategy: delete+insert
+    +on_schema_change: append_new_columns
+    ad_attribution:
+      +schema: ads

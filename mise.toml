@@ -32,9 +32,14 @@ usage = 'flag "-f --file <path>" help="file or dir to format (default: whole rep
 run = 'uv run ruff check --fix "${usage_file:-.}" && uv run ruff format "${usage_file:-.}"'
 
 [tasks."format:sql"]
-description = "Lint+format SQL (sqlfluff, sparksql dialect). --file to restrict to one path"
-usage = 'flag "-f --file <path>" help="file or dir to format (default: whole repo)"'
-run = 'uv run sqlfluff fix "${usage_file:-.}"'
+description = "Lint+format SQL (sqlfluff): DDL as sparksql, dbt as duckdb. --file to restrict to one DDL path"
+usage = 'flag "-f --file <path>" help="DDL file or dir to format (default: catalog/ and dbt/)"'
+run = '''
+set -e
+uv run sqlfluff fix "${usage_file:-catalog}"
+# sqlfluff reads the Jinja settings in dbt/.sqlfluff only from that folder.
+[ -n "${usage_file:-}" ] || (cd dbt && uv run sqlfluff fix models tests)
+'''
 
 [tasks."format:docs"]
 description = "Format markdown (unwrap prose, normalize tables/lists). --file to restrict to one file"
@@ -58,7 +63,8 @@ description = "Check formatting and lint without changing files (CI runs this)"
 run = [
   "uv run ruff check .",
   "uv run ruff format --check .",
-  "uv run sqlfluff lint .",
+  "uv run sqlfluff lint catalog",
+  "cd dbt && uv run sqlfluff lint models tests",
   # Respects .gitignore, so work/ is skipped.
   'prettier --check --prose-wrap never --print-width 120 "**/*.md"',
 ]
@@ -120,6 +126,20 @@ env = { S3_ENDPOINT = "localhost:8333", S3_USE_SSL = "false", AWS_ACCESS_KEY_ID 
 run = '''
 uv run python -m simulator.criteo.split --out s3://dataworks-local-landing/criteo \
   --start "${usage_start:-2024-01-01}" --end "${usage_end:-2024-03-01}"
+'''
+
+# ── Gold (dbt) ──────────────────────────────────────────────────────
+
+[tasks.gold]
+description = "Build and test the gold tables for one day on the local stack (needs silver). Add --full-refresh for every day"
+usage = '''
+flag "--ymd <date>" required=#true help="day to build"
+flag "--full-refresh" help="rebuild the tables from all of silver"
+'''
+dir = "dbt"
+env = { DBT_PROFILES_DIR = ".", DBT_TARGET_PATH = "{{env.HOME}}/.cache/dbt/data-platform", DBT_LOG_PATH = "{{env.HOME}}/.cache/dbt/data-platform/logs" }
+run = '''
+uv run dbt build --vars "{ymd: '$usage_ymd'}" ${usage_full_refresh:+--full-refresh}
 '''
 
 # ── Spark apps ───────────────────────────────────────────────────────
