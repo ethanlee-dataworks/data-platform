@@ -68,7 +68,8 @@ def exists(parquet: str) -> bool:
         return Path(parquet).exists()
     con = duckdb.connect()
     use_s3(con)
-    return bool(con.execute(f"SELECT * FROM glob('{parquet}')").fetchall())
+    # Without a wildcard, glob() returns the path as is and never looks it up.
+    return (parquet,) in con.execute(f"SELECT file FROM glob('{parquet}*')").fetchall()
 
 
 def main() -> None:
