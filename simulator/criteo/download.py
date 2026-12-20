@@ -9,6 +9,8 @@ from pathlib import Path
 
 import duckdb
 
+from simulator.criteo.storage import is_s3, use_s3
+
 REVISION = "904188a63cbad78bee43cd26ff5ee4ac77903986"
 URL = (
     "https://huggingface.co/datasets/criteo/criteo-attribution-dataset"
@@ -43,25 +45,44 @@ def download(target: Path, url: str = URL, expected_sha256: str = SHA256) -> Non
     part.rename(target)
 
 
-def to_parquet(tsv: Path, parquet: Path) -> None:
+def to_parquet(tsv: Path, parquet: str) -> None:
     types = {name: "DOUBLE" if name in DOUBLE_COLUMNS else "BIGINT" for name in COLUMNS}
-    part = parquet.with_name(parquet.name + ".part")
+    con = duckdb.connect()
+    target = parquet
+    if is_s3(parquet):
+        use_s3(con)
+    else:
+        target += ".part"
     # The TSV is sorted by timestamp; keeping that order lets split.py read one day at a time.
-    duckdb.connect().execute(
+    con.execute(
         f"COPY (SELECT * FROM read_csv('{tsv}', delim = '\t', header = true, columns = {types})) "
-        f"TO '{part}' (FORMAT parquet, COMPRESSION zstd)"
+        f"TO '{target}' (FORMAT parquet, COMPRESSION zstd)"
     )
-    part.rename(parquet)
+    # An S3 upload only appears once it is complete.
+    if target != parquet:
+        Path(target).rename(parquet)
+
+
+def exists(parquet: str) -> bool:
+    if not is_s3(parquet):
+        return Path(parquet).exists()
+    con = duckdb.connect()
+    use_s3(con)
+    return bool(con.execute(f"SELECT * FROM glob('{parquet}')").fetchall())
 
 
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--dir", type=Path, default=Path("data/criteo"))
+    parser.add_argument("--dir", type=Path, default=Path("data/criteo"), help="where the download goes")
+    parser.add_argument("--parquet", help="file or s3://bucket/key (default: <dir>/criteo.parquet)")
     args = parser.parse_args()
 
+    parquet = args.parquet or str(args.dir / "criteo.parquet")
+    if exists(parquet):
+        print(f"Already there: {parquet}")
+        return
     args.dir.mkdir(parents=True, exist_ok=True)
     tsv = args.dir / "criteo_attribution_dataset.tsv.gz"
-    parquet = args.dir / "criteo.parquet"
     download(tsv)
     to_parquet(tsv, parquet)
     print(f"Ready: {parquet}")

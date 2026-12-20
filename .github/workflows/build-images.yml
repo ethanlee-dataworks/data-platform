@@ -1,0 +1,48 @@
+name: Build simulator and dbt images
+
+# The Spark image has its own workflow (build-spark-image.yml): it is larger and needs a layer cache.
+on:
+  push:
+    branches:
+      - main
+    paths:
+      - "simulator/**"
+      - "!simulator/tests/**"
+      - "dbt/**"
+      - "docker/simulator/**"
+      - "docker/dbt/**"
+      - ".dockerignore"
+      - "pyproject.toml"
+      - "uv.lock"
+      - ".github/workflows/build-images.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  packages: write
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        image: [simulator, dbt]
+    name: ${{ matrix.image }}
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - uses: docker/build-push-action@v6
+        with:
+          context: .
+          file: docker/${{ matrix.image }}/Dockerfile
+          push: true
+          tags: |
+            ghcr.io/ethanlee-dataworks/data-platform/${{ matrix.image }}:main-latest
+            ghcr.io/ethanlee-dataworks/data-platform/${{ matrix.image }}:${{ github.sha }}

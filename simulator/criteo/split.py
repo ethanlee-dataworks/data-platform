@@ -7,12 +7,13 @@ known later (the conversion and which clicks led to it) is left out of impressio
 from __future__ import annotations
 
 import argparse
-import os
 import uuid
 from datetime import date, timedelta
 from pathlib import Path
 
 import duckdb
+
+from simulator.criteo.storage import is_s3, use_s3
 
 # timestamp 0 in the dataset. Fixed, so every run produces the same dates.
 EPOCH = date(2024, 1, 1)
@@ -100,22 +101,12 @@ CHECKS = {
 
 def connect(source: str) -> duckdb.DuckDBPyConnection:
     con = duckdb.connect()
+    if is_s3(source):
+        use_s3(con)
     con.execute("SET TimeZone = 'UTC'")
     con.execute(MACROS)
     con.execute(f"CREATE VIEW criteo AS SELECT * FROM '{source}'")
     return con
-
-
-def use_s3(con: duckdb.DuckDBPyConnection) -> None:
-    con.execute("INSTALL httpfs")
-    con.execute("LOAD httpfs")
-    con.execute(f"""
-        CREATE SECRET (
-            TYPE s3, URL_STYLE path, REGION 'us-east-1',
-            ENDPOINT '{os.environ["S3_ENDPOINT"]}', USE_SSL {os.environ.get("S3_USE_SSL", "true")},
-            KEY_ID '{os.environ["AWS_ACCESS_KEY_ID"]}', SECRET '{os.environ["AWS_SECRET_ACCESS_KEY"]}'
-        )
-    """)
 
 
 def check_source(con: duckdb.DuckDBPyConnection) -> None:
@@ -146,7 +137,7 @@ def split_day(con: duckdb.DuckDBPyConnection, out: str, day: date) -> dict[str, 
 def _write(
     con: duckdb.DuckDBPyConnection, sql: str, path: str, options: str = "FORMAT parquet, COMPRESSION zstd"
 ) -> int:
-    if "://" not in path:
+    if not is_s3(path):
         Path(path).parent.mkdir(parents=True, exist_ok=True)
     [(count,)] = con.execute(f"COPY ({sql}) TO '{path}' ({options})").fetchall()
     return count
@@ -154,7 +145,7 @@ def _write(
 
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    parser.add_argument("--source", default="data/criteo/criteo.parquet")
+    parser.add_argument("--source", default="data/criteo/criteo.parquet", help="file or s3://bucket/key")
     parser.add_argument("--out", required=True, help="directory or s3://bucket/prefix")
     parser.add_argument("--start", type=date.fromisoformat, default=EPOCH)
     parser.add_argument("--end", type=date.fromisoformat, default=LAST_DATE, help="inclusive")
@@ -163,7 +154,7 @@ def main() -> None:
         parser.error(f"dates must be between {EPOCH} and {LAST_DATE}")
 
     con = connect(args.source)
-    if args.out.startswith("s3://"):
+    if is_s3(args.out):
         use_s3(con)
     check_source(con)
 

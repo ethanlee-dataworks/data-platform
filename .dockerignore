@@ -1,0 +1,8 @@
+.git
+.venv
+data
+work
+notebooks
+**/__pycache__
+**/tests
+!dbt/tests

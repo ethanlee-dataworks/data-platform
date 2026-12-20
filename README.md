@@ -42,10 +42,10 @@ No secrets file is needed. `--env local` uses fixed dev values; `--env homelab` 
 
 Packages installed into `.venv` include:
 
-| Group   | Packages                                             |
-| ------- | ---------------------------------------------------- |
-| runtime | `pyspark` (4.1.1), `pyyaml`, `python-dotenv`         |
-| dev     | `pytest`, `ruff`, `sqlfluff`, `jupyterlab`, `duckdb` |
+| Group   | Packages                                                    |
+| ------- | ----------------------------------------------------------- |
+| runtime | `pyspark` (4.1.1), `pyyaml`, `python-dotenv`                |
+| dev     | `pytest`, `ruff`, `sqlfluff`, `jupyterlab`, `duckdb`, `dbt` |
 
 `mise run setup` does **not** install or start: OpenJDK, Docker, or Jupyter. Use `mise run jupyter` when you want a notebook server.
 
@@ -143,7 +143,33 @@ mise run catalog:apply --layer bronze --domain criteo
 mise run spark-app -- --app_name ad_attribution.bronze_ingest --env local --ymd 2024-01-15 --hms 000000 --table clicks
 ```
 
-It replaces that day in `bronze.criteo.<table>` and changes no values. It stops without writing when the day is not complete in landing, or when the files and the table have different columns.
+The next steps take the same arguments, without `--table`. Run them in this order:
+
+| App | Writes |
+| --- | --- |
+| `ad_attribution.bronze_ingest` | `bronze.criteo.impressions`, `clicks`, `conversions`: landing files with their values unchanged |
+| `ad_attribution.silver_events` | `silver.criteo.impressions`, `clicks`: checked and cleaned |
+| `ad_attribution.silver_conversions` | `silver.criteo.conversions`: one row per `(conversion_id, user_id)`, because users share a `conversion_id` |
+| `ad_attribution.silver_attribution` | `silver.criteo.user_journeys`: which ads came before each conversion. `attribution`: how four models share its credit |
+
+Then build gold with dbt, which runs DuckDB and reaches Iceberg through Polaris:
+
+```bash
+mise run gold --ymd 2024-01-15                  # one day, plus the 30 days before it that it can still change
+mise run gold --ymd 2024-03-01 --full-refresh   # every day in silver
+```
+
+| Table | One row per |
+| --- | --- |
+| `gold.ads.campaign_daily` | campaign and day: cost, clicks, CTR, conversions, and CPA for each attribution model |
+| `gold.ads.attribution_comparison` | conversion day, campaign and model, next to what the advertiser credited |
+| `gold.ads.conversion_lag` | conversion day, campaign and number of days from ad to conversion |
+
+The dataset records which clicks led to each conversion. The pipeline never reads that, so it works as an answer key: the journeys built in silver match it exactly for 99.96% of the 438,730 conversions.
+
+On homelab, the `criteo_source` Airflow DAG fills landing and `ad_attribution_daily` runs all of the above day by day (`dags/ad_attribution/`).
+
+`bronze_ingest` replaces that day in `bronze.criteo.<table>` and changes no values. It stops without writing when the day is not complete in landing, or when the files and the table have different columns.
 
 ### Table DDL
 
@@ -218,6 +244,7 @@ Config merge, app layout, and startup logs: [docs/spark-app-framework.md](docs/s
 | `mise run catalog:drop --layer … --domain … --table …` | Drop a local Iceberg table |
 | `mise run criteo:download` | Download the Criteo dataset to `data/criteo/` |
 | `mise run criteo:split [--start … --end …]` | Split it into daily files in the local landing bucket |
+| `mise run gold --ymd … [--full-refresh]` | Build and test the gold tables with dbt |
 | `mise run lint` / `mise run test` | What CI runs on every push |
 | `mise run sample:ingest` | Run `sample.orders_ingest` (needs catalog:apply) |
 | `mise run sample` | Run `sample.orders_summary` (needs sample:ingest) |
