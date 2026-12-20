@@ -2,6 +2,7 @@ from copy import deepcopy
 from unittest.mock import MagicMock
 
 import pytest
+from pyspark.sql import SparkSession
 
 from spark.platform.app_factory import AppFactory
 from spark.platform.bases.base import SparkAppBase
@@ -39,6 +40,20 @@ def test_hms() -> str:
 @pytest.fixture
 def spark() -> MagicMock:
     return MagicMock()
+
+
+@pytest.fixture(scope="session")
+def spark_session():
+    """Real local Spark (needs Java), for logic a mock cannot check. No catalogs or S3."""
+    session = (
+        SparkSession.builder.master("local[2]")
+        .config("spark.ui.enabled", "false")
+        .config("spark.sql.shuffle.partitions", "1")
+        .config("spark.sql.session.timeZone", "UTC")
+        .getOrCreate()
+    )
+    yield session
+    session.stop()
 
 
 @pytest.fixture

@@ -136,6 +136,15 @@ In production these arrive separately: the ad server sends impressions and click
 
 Running a day again replaces the same files with the same content. `--start` and `--end` limit the days.
 
+Load one day into bronze (`--table` is `impressions`, `clicks` or `conversions`):
+
+```bash
+mise run catalog:apply --layer bronze --domain criteo
+mise run spark-app -- --app_name ad_attribution.bronze_ingest --env local --ymd 2024-01-15 --hms 000000 --table clicks
+```
+
+It replaces that day in `bronze.criteo.<table>` and changes no values. It stops without writing when the day is not complete in landing, or when the files and the table have different columns.
+
 ### Table DDL
 
 Each Iceberg table has one file, `catalog/ddl/{layer}/{domain}/{table}.sql`, holding the `CREATE TABLE` for its current shape. To change a table, edit the file. `catalog.ddl` compares the file with the table and runs what is missing:
