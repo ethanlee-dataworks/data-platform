@@ -42,3 +42,14 @@ def test_execute_runs_lifecycle(stub_spark_ops_app_class, global_config):
     log_startup.assert_called_once_with(app)
     run.assert_called_once_with(mock_spark)
     mock_spark.stop.assert_called_once()
+
+
+def test_app_conf_driver_memory_does_not_shrink_local_driver(stub_spark_ops_app_class, tmp_path, monkeypatch):
+    monkeypatch.setattr(ConfigLoader, "APPS_ROOT", tmp_path)
+    monkeypatch.setattr(ConfigLoader, "load_global", lambda env: {"spark.driver.memory": "4g"})
+    app_dir = tmp_path / "ops" / "with_conf"
+    app_dir.mkdir(parents=True)
+    (app_dir / "app.conf").write_text("spark.driver.memory 512m\nspark.sql.shuffle.partitions 2\n")
+    app = stub_spark_ops_app_class(app_name="ops.with_conf", env="local")
+
+    assert app.config == {"spark.driver.memory": "4g", "spark.sql.shuffle.partitions": "2"}

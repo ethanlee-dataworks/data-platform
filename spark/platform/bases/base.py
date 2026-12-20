@@ -54,6 +54,9 @@ class SparkAppBase(ABC):
     def _load_config(self) -> dict:
         global_config = ConfigLoader.load_global(self._env)  # already ${VAR}-expanded
         overlay = expand_env(self.load_overlay_config())
+        # Sizes the homelab driver pod, which submit.py has already done. Locally the driver
+        # does all the work, so it keeps the size in local's spark.conf.
+        overlay.pop("spark.driver.memory", None)
         return deep_merge(global_config, overlay)
 
     def _build_spark(self) -> SparkSession:
