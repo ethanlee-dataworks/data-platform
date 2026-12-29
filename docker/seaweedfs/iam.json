@@ -34,7 +34,7 @@
       "roleArn": "arn:aws:iam::000000000000:role/polaris-vended",
       "trustPolicy": {
         "Version": "2012-10-17",
-        "Statement": [{ "Effect": "Allow", "Principal": "*", "Action": "sts:AssumeRole" }]
+        "Statement": [{ "Effect": "Allow", "Principal": { "AWS": "arn:aws:iam::000000000000:user/polaris" }, "Action": "sts:AssumeRole" }]
       },
       "attachedPolicies": ["warehouse-access"]
     }
