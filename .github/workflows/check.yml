@@ -5,12 +5,15 @@ on:
     branches:
       - "**"
   pull_request:
+  # The image workflows run these checks first.
+  workflow_call:
 
 permissions:
   contents: read
 
 concurrency:
-  group: check-${{ github.ref }}
+  # A called run has its caller's workflow name, so it does not cancel the run on push.
+  group: check-${{ github.workflow }}-${{ github.ref }}
   cancel-in-progress: true
 
 jobs:

@@ -21,7 +21,7 @@ Always use `mise run <task>`, not raw `uv`/`pytest`/`ruff`/`sqlfluff` invocation
 - `mise run sample:ingest` / `mise run sample` — runs `sample.orders_ingest` / `sample.orders_summary` via `spark.platform.submit`, auto-computing `--ymd`/`--hms` via shell `date` (these two tasks know their target apps are `SparkBatchAppBase`); `-e local` (default) executes in-process, `-e homelab` dispatches a real `spark-submit --deploy-mode cluster` (no Spark Operator/CRD — plain client-mode submit)
 - `spark-app`/`sample*` first eval `scripts/homelab-env.sh`, which exports the read-only `compute/spark-reader` Secret (made by platform-infra `secrets:sync`) when the cluster is reachable, and prints nothing otherwise. Laptops never get a key that writes to homelab.
 
-CI: `.github/workflows/check.yml` runs `mise run lint` and `mise run test` on every push. `build-spark-image.yml` builds/pushes the Spark Docker image on changes under `spark/**` (except tests), `catalog/**`, `pyproject.toml`, `uv.lock`, `docker/spark/**`; `build-images.yml` builds the `simulator` and `dbt` images (`docker/<image>/`) on `main`. Neither waits for the checks.
+CI: `.github/workflows/check.yml` runs `mise run lint` and `mise run test` on every push. `build-spark-image.yml` builds/pushes the Spark Docker image on changes under `spark/**` (except tests), `catalog/**`, `pyproject.toml`, `uv.lock`, `docker/spark/**`; `build-images.yml` builds the `simulator` and `dbt` images (`docker/<image>/`) on `main`. Both run the checks first and build only when they pass.
 
 ## Architecture
 
