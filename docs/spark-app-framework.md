@@ -2,9 +2,10 @@
 
 Design notes for the PySpark execution framework in this repository (`spark/platform/`).
 
-For setup and CLI usage, see the root [README](../README.md). This page is a map — the details live in two focused docs:
+For setup and CLI usage, see the root [README](../README.md). This page is a map — the details live in three focused docs:
 
 - **[lifecycle.md](spark-app/lifecycle.md)** — how an app runs, the template-method lifecycle, and a walk through the core flow. **Start here.**
+- **[scala-udf.md](spark-app/scala-udf.md)** — writing, testing and shipping a Scala UDF for PySpark apps.
 - **[config.md](spark-app/config.md)** — config merge, `load_global` vs `load`, the SparkSession builder, submit-time vs session-time config.
 
 ## Goals
