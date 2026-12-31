@@ -48,6 +48,7 @@ def spark_session():
     session = (
         SparkSession.builder.master("local[2]")
         .config("spark.ui.enabled", "false")
+        .config("spark.jars", str(ConfigLoader.REPO_ROOT / "spark/udf/target/data-platform-udf.jar"))
         .config("spark.sql.shuffle.partitions", "1")
         .config("spark.sql.session.timeZone", "UTC")
         .getOrCreate()
