@@ -5,4 +5,5 @@ work
 notebooks
 **/__pycache__
 **/tests
+**/target
 !dbt/tests

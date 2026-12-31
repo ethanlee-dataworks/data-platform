@@ -1,7 +1,17 @@
 # Runtime image for `--env homelab` (spark-submit --deploy-mode cluster, no Operator/CRD).
 # --env local never uses this image. CI rebuilds on every push touching spark/**,
 # catalog/**, pyproject.toml, uv.lock, or this file.
-#
+
+# Scala UDFs. The sbt version is also in mise.toml and spark/udf/project/build.properties.
+FROM sbtscala/scala-sbt:eclipse-temurin-17.0.21.1_2_1.13.2_2.13.18 AS udf
+WORKDIR /udf
+# Dependencies first: a code change rebuilds only the last step.
+COPY spark/udf/build.sbt ./
+COPY spark/udf/project/build.properties project/
+RUN sbt --batch update
+COPY spark/udf/src/ src/
+RUN sbt --batch package
+
 # Base tag must match pyspark's version in pyproject.toml (pyspark==4.1.1).
 FROM apache/spark:4.1.1-python3
 
@@ -23,6 +33,9 @@ RUN echo "print('resolved')" > /tmp/noop.py && \
       /tmp/noop.py && \
     find /tmp/.ivy2/jars -name '*.jar' -exec cp -n {} "$SPARK_HOME/jars/" \; && \
     rm -rf /tmp/.ivy2 /tmp/noop.py
+
+# Scala UDFs (spark/udf/), on the classpath of every driver and executor.
+COPY --from=udf /udf/target/data-platform-udf.jar $SPARK_HOME/jars/
 
 COPY --from=ghcr.io/astral-sh/uv:latest /uv /usr/local/bin/uv
 

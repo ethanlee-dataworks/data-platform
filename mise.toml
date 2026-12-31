@@ -1,6 +1,7 @@
 [tools]
 python = "3.12"
 java = "temurin-17" # Spark 4.1 fails on Java 24 and later
+sbt = "1.13.2"
 prettier = "3.5.3"
 uv = "0.14.0"
 
@@ -14,8 +15,8 @@ PYTHONPYCACHEPREFIX = "{{env.HOME}}/.cache/pycache"
 # ── Setup & environment ─────────────────────────────────────────────
 
 [tasks.setup]
-description = "Install Python 3.12, sync .venv (pyspark, jupyterlab, …)"
-run = ["mise install", "uv sync"]
+description = "Install Python 3.12, sync .venv (pyspark, jupyterlab, …), build the Scala UDFs"
+run = ["mise install", "uv sync", "mise run udf:build"]
 
 [tasks.jupyter]
 description = "Start JupyterLab (notebooks/)"
@@ -55,8 +56,16 @@ else
 fi
 '''
 
+[tasks."udf:build"]
+description = "Build the Scala UDFs (spark/udf/) into one JAR. Skipped when nothing changed"
+dir = "spark/udf"
+sources = ["build.sbt", "project/build.properties", "src/**/*.scala"]
+outputs = ["target/data-platform-udf.jar"]
+run = "sbt --batch package"
+
 [tasks.test]
 description = "Run pytest"
+depends = ["udf:build"]
 run = "uv run pytest"
 
 [tasks.lint]
@@ -149,6 +158,7 @@ uv run dbt build --vars "{ymd: '$usage_ymd'}" ${usage_full_refresh:+--full-refre
 
 [tasks.spark-app]
 description = "Run a Spark app via spark/platform/submit.py (local direct-exec or homelab spark-submit dispatch)"
+depends = ["udf:build"]
 raw_args = true
 run = 'eval "$(sh scripts/homelab-env.sh)"; uv run python -m spark.platform.submit'
 
